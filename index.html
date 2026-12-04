@@ -220,6 +220,11 @@
             <div id="coffeeBoostBadge" class="hidden items-center gap-1.5 bg-amber-500/20 border border-amber-400/40 text-amber-200 px-3 py-2 rounded-2xl text-xs font-semibold backdrop-blur-md shadow-lg animate-pulse">
                 <span>☕</span> Boost Caféine !
             </div>
+
+            <button id="btnWatchLiveScreen" type="button" class="hidden items-center gap-2 bg-rose-600/90 hover:bg-rose-500 border border-rose-300/40 text-white px-3.5 py-2.5 rounded-2xl text-xs font-bold shadow-xl backdrop-blur-md transition-colors">
+                <span class="w-2 h-2 rounded-full bg-white animate-ping"></span>
+                <span id="btnWatchLiveScreenText">Écran en direct • Agrandir</span>
+            </button>
         </div>
 
         <!-- Haut-Droite : Collègues connectés & Contrôles -->
@@ -377,6 +382,37 @@
             </div>
 
             <div class="flex-1 overflow-y-auto p-5 space-y-5">
+                <!-- Partage d'écran en direct (HTTPS / compatible pare-feu) -->
+                <div class="p-4 rounded-2xl bg-rose-950/35 border border-rose-500/35 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <div class="text-xs font-bold uppercase tracking-wider text-rose-300 flex items-center gap-2">
+                                <span>🖥️ Partage d'écran sur l'Écran Géant</span>
+                                <span class="px-2 py-0.5 text-[10px] rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 font-semibold normal-case">Compatible pare-feu (HTTPS)</span>
+                            </div>
+                            <div id="screenShareStatusLabel" class="text-xs text-slate-300 mt-1">Aucun partage en cours — projetez une fenêtre, un onglet ou votre écran.</div>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-between gap-2.5">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button id="btnToggleScreenShare" type="button" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow transition-colors">
+                                🖥️ Partager mon écran
+                            </button>
+                            <button id="btnOpenLiveViewerFromModal" type="button" class="hidden px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-xs font-semibold transition-colors">
+                                🔍 Voir en plein écran
+                            </button>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <label for="screenShareRateSelect" class="text-[11px] text-slate-400">Cadence :</label>
+                            <select id="screenShareRateSelect" class="bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white">
+                                <option value="750">Fluide (~0,75 s)</option>
+                                <option value="1200" selected>Équilibré (~1,2 s)</option>
+                                <option value="2500">Éco (~2,5 s)</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Navigation diapositives prêtes pour la démo -->
                 <div class="p-4 rounded-2xl bg-slate-900/80 border border-slate-700/70 flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -430,6 +466,28 @@
                         </button>
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MODALE : VUE PLEIN ÉCRAN DU PARTAGE D'ÉCRAN ==================== -->
+    <div id="liveScreenModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 backdrop-blur-md p-3 sm:p-6">
+        <div class="w-full max-w-6xl h-[90vh] glass-strong border-rose-500/40 rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+            <div class="px-5 py-3.5 bg-slate-900/90 border-b border-slate-700/80 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-3">
+                    <span class="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse"></span>
+                    <div>
+                        <h2 id="liveScreenTitle" class="text-sm sm:text-base font-bold text-white">Partage d'écran en direct</h2>
+                        <p id="liveScreenMeta" class="text-[11px] text-slate-400">Flux synchronisé via HTTPS</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="btnStopShareFromViewer" type="button" class="hidden px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold">⏹ Arrêter mon partage</button>
+                    <button id="btnCloseLiveScreen" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">Fermer ✕</button>
+                </div>
+            </div>
+            <div class="flex-1 min-h-0 bg-slate-950 flex items-center justify-center p-3 overflow-hidden">
+                <img id="liveScreenImg" alt="Partage d'écran en direct" class="max-w-full max-h-full object-contain rounded-xl shadow-2xl border border-slate-800">
             </div>
         </div>
     </div>
@@ -620,8 +678,23 @@
         let whiteboardNotes = [];
         let currentSlideIndex = 0;
         let currentSlide = { ...DEMO_SLIDES[0] };
+        let liveScreenShare = null;
+        let giantScreenRenderToken = 0;
+        const screenShareCtrl = {
+            isSharing: false,
+            stream: null,
+            videoEl: null,
+            canvas: null,
+            ctx: null,
+            diffCanvas: null,
+            diffCtx: null,
+            lastSmallPixels: null,
+            timer: null,
+            lastSentAt: 0,
+            sending: false
+        };
 
-        let activeModal = "studio"; // "studio" | "whiteboard" | "ai" | "screen" | null
+        let activeModal = "studio"; // "studio" | "whiteboard" | "ai" | "screen" | "liveScreen" | null
         let nearbyInteractable = null;
 
         const keys = { forward: false, backward: false, left: false, right: false, shift: false };
@@ -740,6 +813,9 @@
                         setSyncIndicator("Temps réel", "bg-emerald-400");
                         const myPlayerRef = ref(db, `${CHATROOM_ROOT}/players/${localPlayer.id}`);
                         onDisconnect(myPlayerRef).remove().catch(() => {});
+                        if (screenShareCtrl.isSharing) {
+                            onDisconnect(ref(db, `${CHATROOM_ROOT}/screenShare`)).remove().catch(() => {});
+                        }
                         if (localPlayer.joined) syncLocalPlayer(true);
                     } else {
                         setSyncIndicator("Reconnexion...", "bg-amber-400");
@@ -880,7 +956,7 @@
                 }, (err) => console.warn("Erreur notes listener:", err));
             } catch (e) { console.warn(e); }
 
-            // 4. Écran géant de l'Auditorium
+            // 4. Écran géant de l'Auditorium (diapositives)
             try {
                 const presRef = ref(db, `${CHATROOM_ROOT}/presentation/main`);
                 onValue(presRef, (snap) => {
@@ -896,6 +972,21 @@
                         if (activeModal === "screen") syncScreenModalInputs();
                     }
                 }, (err) => console.warn("Erreur presentation listener:", err));
+            } catch (e) { console.warn(e); }
+
+            // 5. Partage d'écran en direct (HTTPS via RTDB, compatible pare-feu)
+            try {
+                const shareRef = ref(db, `${CHATROOM_ROOT}/screenShare`);
+                onValue(shareRef, (snap) => {
+                    const val = snap.val();
+                    if (val && val.frame && Date.now() - (val.updatedAt || 0) < 35000) {
+                        liveScreenShare = val;
+                    } else {
+                        liveScreenShare = null;
+                    }
+                    updateScreenShareUI();
+                    redrawGiantScreenTexture();
+                }, (err) => console.warn("Erreur screenShare listener:", err));
             } catch (e) { console.warn(e); }
         }
 
@@ -941,10 +1032,18 @@
         setInterval(() => {
             if (localPlayer.joined) syncLocalPlayer(true);
             pruneStaleRemotePlayers();
+            if (liveScreenShare && !screenShareCtrl.isSharing && Date.now() - (liveScreenShare.updatedAt || 0) > 35000) {
+                liveScreenShare = null;
+                updateScreenShareUI();
+                redrawGiantScreenTexture();
+            }
         }, 10000);
         window.addEventListener("beforeunload", () => {
             if (isFirebaseReady && currentUser && localPlayer.joined) {
                 remove(ref(db, `${CHATROOM_ROOT}/players/${localPlayer.id}`)).catch(() => {});
+            }
+            if (isFirebaseReady && currentUser && screenShareCtrl.isSharing) {
+                remove(ref(db, `${CHATROOM_ROOT}/screenShare`)).catch(() => {});
             }
         });
 
@@ -2147,6 +2246,39 @@
             if (!giantScreenCtx) return;
             const ctx = giantScreenCtx;
             const W = giantScreenCanvas.width, H = giantScreenCanvas.height;
+            const token = ++giantScreenRenderToken;
+
+            if (liveScreenShare && liveScreenShare.frame) {
+                const img = new Image();
+                const presenterName = liveScreenShare.presenterName || "Présentateur";
+                img.onload = () => {
+                    if (token !== giantScreenRenderToken || !giantScreenCtx) return;
+                    ctx.fillStyle = "#020617";
+                    ctx.fillRect(0, 0, W, H);
+
+                    const scale = Math.min(W / img.width, H / img.height);
+                    const dw = img.width * scale;
+                    const dh = img.height * scale;
+                    const dx = (W - dw) / 2;
+                    const dy = (H - dh) / 2;
+                    ctx.drawImage(img, dx, dy, dw, dh);
+
+                    // Bandeau discret EN DIRECT
+                    const label = `● EN DIRECT — ${presenterName}`;
+                    ctx.font = "bold 20px Inter, sans-serif";
+                    const textW = Math.min(520, ctx.measureText(label).width);
+                    ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+                    drawRoundRect(ctx, 20, 18, textW + 34, 42, 21);
+                    ctx.fill();
+                    ctx.fillStyle = "#fb7185";
+                    ctx.textAlign = "left";
+                    ctx.fillText(label.slice(0, 42), 36, 46);
+
+                    if (giantScreenTexture) giantScreenTexture.needsUpdate = true;
+                };
+                img.src = liveScreenShare.frame;
+                return;
+            }
 
             const themes = {
                 indigo: { bg1: "#0f172a", bg2: "#312e81", accent: "#818cf8" },
@@ -2547,6 +2679,7 @@
             activeModal = "screen";
             document.getElementById("screenModal").classList.remove("hidden");
             syncScreenModalInputs();
+            updateScreenShareUI();
         }
 
         function closeScreenModal() {
@@ -2581,7 +2714,268 @@
                     });
                 } catch (e) { console.warn("Erreur publishSlide:", e); }
             }
-            showToast("🎬 Écran géant mis à jour !");
+            if (liveScreenShare && liveScreenShare.frame) {
+                showToast("🎬 Diapo enregistrée (visible dès la fin du partage d'écran).");
+            } else {
+                showToast("🎬 Écran géant mis à jour !");
+            }
+        }
+
+        // --- PARTAGE D'ÉCRAN EN DIRECT (HTTPS / FIREBASE RTDB — COMPATIBLE PARE-FEU) ---
+        function openLiveScreenModal() {
+            if (!liveScreenShare || !liveScreenShare.frame) {
+                showToast("Aucun partage d'écran en cours.");
+                return;
+            }
+            closeScreenModal();
+            activeModal = "liveScreen";
+            document.getElementById("liveScreenModal").classList.remove("hidden");
+            updateScreenShareUI();
+        }
+
+        function closeLiveScreenModal() {
+            if (activeModal === "liveScreen") activeModal = null;
+            document.getElementById("liveScreenModal").classList.add("hidden");
+        }
+
+        function updateScreenShareUI() {
+            const active = Boolean(liveScreenShare && liveScreenShare.frame);
+            const isMine = screenShareCtrl.isSharing || (active && liveScreenShare.presenterId === localPlayer.id);
+
+            // Bouton HUD flottant
+            const hudBtn = document.getElementById("btnWatchLiveScreen");
+            const hudTxt = document.getElementById("btnWatchLiveScreenText");
+            if (hudBtn) {
+                if (active) {
+                    hudBtn.classList.remove("hidden");
+                    hudBtn.classList.add("flex");
+                    if (hudTxt) hudTxt.textContent = `Écran de ${liveScreenShare.presenterName || "Collègue"} • Agrandir`;
+                } else {
+                    hudBtn.classList.add("hidden");
+                    hudBtn.classList.remove("flex");
+                }
+            }
+
+            // Modale de contrôle Écran Géant
+            const statusEl = document.getElementById("screenShareStatusLabel");
+            const toggleBtn = document.getElementById("btnToggleScreenShare");
+            const viewerBtn = document.getElementById("btnOpenLiveViewerFromModal");
+
+            if (statusEl) {
+                if (screenShareCtrl.isSharing) {
+                    statusEl.textContent = "🔴 Vous partagez actuellement votre écran sur l'écran géant 3D.";
+                } else if (active) {
+                    statusEl.textContent = `🔴 ${liveScreenShare.presenterName || "Un collègue"} partage actuellement son écran.`;
+                } else {
+                    statusEl.textContent = "Aucun partage en cours — projetez une fenêtre, un onglet ou votre écran.";
+                }
+            }
+            if (toggleBtn) {
+                if (screenShareCtrl.isSharing) {
+                    toggleBtn.textContent = "⏹ Arrêter le partage";
+                    toggleBtn.className = "px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-rose-400/50 text-rose-200 text-xs font-bold shadow transition-colors";
+                } else {
+                    toggleBtn.textContent = "🖥️ Partager mon écran";
+                    toggleBtn.className = "px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow transition-colors";
+                }
+            }
+            if (viewerBtn) {
+                if (active) viewerBtn.classList.remove("hidden");
+                else viewerBtn.classList.add("hidden");
+            }
+
+            // Modale Plein Écran
+            const imgEl = document.getElementById("liveScreenImg");
+            const titleEl = document.getElementById("liveScreenTitle");
+            const metaEl = document.getElementById("liveScreenMeta");
+            const stopViewerBtn = document.getElementById("btnStopShareFromViewer");
+            if (active) {
+                if (imgEl) imgEl.src = liveScreenShare.frame;
+                if (titleEl) titleEl.textContent = `Partage d'écran de ${liveScreenShare.presenterName || "Collègue"}`;
+                if (metaEl) {
+                    const timeStr = new Date(liveScreenShare.updatedAt || Date.now()).toLocaleTimeString("fr-FR");
+                    metaEl.textContent = `En direct via HTTPS (compatible pare-feu) • Dernière image à ${timeStr}`;
+                }
+                if (stopViewerBtn) {
+                    if (isMine && screenShareCtrl.isSharing) stopViewerBtn.classList.remove("hidden");
+                    else stopViewerBtn.classList.add("hidden");
+                }
+            } else if (activeModal === "liveScreen") {
+                closeLiveScreenModal();
+                showToast("Le partage d'écran est terminé.");
+            }
+        }
+
+        function computeFrameDiff(ctx, width, height) {
+            const data = ctx.getImageData(0, 0, width, height).data;
+            const prev = screenShareCtrl.lastSmallPixels;
+            if (!prev || prev.length !== data.length) {
+                screenShareCtrl.lastSmallPixels = new Uint8ClampedArray(data);
+                return 255;
+            }
+            let diffSum = 0;
+            for (let i = 0; i < data.length; i += 4) {
+                diffSum += Math.abs(data[i] - prev[i]) + Math.abs(data[i + 1] - prev[i + 1]) + Math.abs(data[i + 2] - prev[i + 2]);
+            }
+            const avgDiff = diffSum / ((data.length / 4) * 3);
+            if (avgDiff >= 1.2) {
+                screenShareCtrl.lastSmallPixels = new Uint8ClampedArray(data);
+            }
+            return avgDiff;
+        }
+
+        async function captureAndPushScreenFrame(force = false) {
+            if (!screenShareCtrl.isSharing || screenShareCtrl.sending) return;
+            const video = screenShareCtrl.videoEl;
+            if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+
+            const now = Date.now();
+            screenShareCtrl.diffCtx.drawImage(video, 0, 0, 32, 18);
+            const diff = computeFrameDiff(screenShareCtrl.diffCtx, 32, 18);
+            const heartbeatDue = now - screenShareCtrl.lastSentAt >= 10000;
+            if (!force && diff < 1.2 && !heartbeatDue) return;
+
+            // Redimensionne proprement en conservant le ratio source (max 1024x576)
+            const vw = video.videoWidth;
+            const vh = video.videoHeight;
+            const scale = Math.min(1024 / vw, 576 / vh, 1);
+            const cw = Math.max(2, Math.round(vw * scale));
+            const ch = Math.max(2, Math.round(vh * scale));
+            if (screenShareCtrl.canvas.width !== cw || screenShareCtrl.canvas.height !== ch) {
+                screenShareCtrl.canvas.width = cw;
+                screenShareCtrl.canvas.height = ch;
+            }
+            screenShareCtrl.ctx.drawImage(video, 0, 0, cw, ch);
+
+            let frame = screenShareCtrl.canvas.toDataURL("image/jpeg", 0.62);
+            if (frame.length > 320000) frame = screenShareCtrl.canvas.toDataURL("image/jpeg", 0.45);
+            if (frame.length > 320000) frame = screenShareCtrl.canvas.toDataURL("image/jpeg", 0.32);
+
+            const payload = {
+                presenterId: localPlayer.id,
+                presenterName: String(localPlayer.name || "Invité").slice(0, 24),
+                frame,
+                updatedAt: now
+            };
+
+            screenShareCtrl.lastSentAt = now;
+            liveScreenShare = payload;
+            updateScreenShareUI();
+            redrawGiantScreenTexture();
+
+            if (isFirebaseReady && currentUser) {
+                screenShareCtrl.sending = true;
+                try {
+                    await set(ref(db, `${CHATROOM_ROOT}/screenShare`), payload);
+                } catch (e) {
+                    console.warn("Erreur envoi frame partage d'écran:", e);
+                } finally {
+                    screenShareCtrl.sending = false;
+                }
+            }
+        }
+
+        function restartScreenShareTimer() {
+            if (!screenShareCtrl.isSharing) return;
+            if (screenShareCtrl.timer) clearInterval(screenShareCtrl.timer);
+            const intervalMs = Math.max(500, parseInt(document.getElementById("screenShareRateSelect")?.value || "1200", 10));
+            screenShareCtrl.timer = setInterval(() => captureAndPushScreenFrame(false), intervalMs);
+        }
+
+        async function startScreenShare() {
+            if (screenShareCtrl.isSharing) {
+                await stopScreenShare();
+                return;
+            }
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+                showToast("Votre navigateur ne supporte pas le partage d'écran.");
+                return;
+            }
+            if (liveScreenShare && liveScreenShare.presenterId !== localPlayer.id && Date.now() - (liveScreenShare.updatedAt || 0) < 30000) {
+                showToast(`${liveScreenShare.presenterName || "Un collègue"} partage déjà son écran.`);
+                return;
+            }
+
+            try {
+                const stream = await navigator.mediaDevices.getDisplayMedia({
+                    video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 5, max: 10 } },
+                    audio: false
+                });
+
+                const video = document.createElement("video");
+                video.srcObject = stream;
+                video.muted = true;
+                video.playsInline = true;
+                await video.play();
+
+                screenShareCtrl.stream = stream;
+                screenShareCtrl.videoEl = video;
+                screenShareCtrl.canvas = document.createElement("canvas");
+                screenShareCtrl.ctx = screenShareCtrl.canvas.getContext("2d");
+                screenShareCtrl.diffCanvas = document.createElement("canvas");
+                screenShareCtrl.diffCanvas.width = 32;
+                screenShareCtrl.diffCanvas.height = 18;
+                screenShareCtrl.diffCtx = screenShareCtrl.diffCanvas.getContext("2d", { willReadFrequently: true });
+                screenShareCtrl.lastSmallPixels = null;
+                screenShareCtrl.lastSentAt = 0;
+                screenShareCtrl.isSharing = true;
+
+                const videoTrack = stream.getVideoTracks()[0];
+                if (videoTrack) {
+                    videoTrack.addEventListener("ended", () => { stopScreenShare(); });
+                }
+
+                if (isFirebaseReady && currentUser) {
+                    onDisconnect(ref(db, `${CHATROOM_ROOT}/screenShare`)).remove().catch(() => {});
+                }
+
+                updateScreenShareUI();
+                await captureAndPushScreenFrame(true);
+                restartScreenShareTimer();
+                sendChatMessage(`${localPlayer.name} partage son écran sur l'écran géant de l'Auditorium ! 🖥️`, true);
+                showToast("🖥️ Partage d'écran démarré sur l'écran géant 3D !");
+            } catch (err) {
+                if (err && err.name !== "NotAllowedError" && err.name !== "AbortError") {
+                    console.warn("Erreur partage d'écran:", err);
+                    showToast("Impossible de démarrer le partage d'écran.");
+                }
+            }
+        }
+
+        async function stopScreenShare() {
+            const wasSharing = screenShareCtrl.isSharing;
+            screenShareCtrl.isSharing = false;
+            if (screenShareCtrl.timer) {
+                clearInterval(screenShareCtrl.timer);
+                screenShareCtrl.timer = null;
+            }
+            if (screenShareCtrl.stream) {
+                screenShareCtrl.stream.getTracks().forEach(t => t.stop());
+                screenShareCtrl.stream = null;
+            }
+            if (screenShareCtrl.videoEl) {
+                screenShareCtrl.videoEl.srcObject = null;
+                screenShareCtrl.videoEl = null;
+            }
+            screenShareCtrl.lastSmallPixels = null;
+
+            if (liveScreenShare && liveScreenShare.presenterId === localPlayer.id) {
+                liveScreenShare = null;
+            }
+            updateScreenShareUI();
+            redrawGiantScreenTexture();
+
+            if (wasSharing) {
+                if (isFirebaseReady && currentUser) {
+                    try {
+                        const shareRef = ref(db, `${CHATROOM_ROOT}/screenShare`);
+                        await onDisconnect(shareRef).cancel().catch(() => {});
+                        await remove(shareRef);
+                    } catch (e) { console.warn("Erreur suppression screenShare:", e); }
+                }
+                sendChatMessage(`${localPlayer.name} a arrêté le partage d'écran.`, true);
+                showToast("⏹ Partage d'écran arrêté — retour à la diapositive.");
+            }
         }
 
         // --- TABLEAU BLANC ---
@@ -2913,6 +3307,7 @@
                     closeWhiteboardModal();
                     closeAIModal();
                     closeScreenModal();
+                    closeLiveScreenModal();
                     closeAvatarStudio();
                     return;
                 }
@@ -3073,8 +3468,14 @@
                 handleAIQuery("Suggère 3 idées d'usages de l'IA au bureau à coller sur le tableau blanc.", true);
             });
 
-            // Écran géant Auditorium
+            // Écran géant Auditorium & Partage d'écran
             document.getElementById("btnCloseScreen").addEventListener("click", closeScreenModal);
+            document.getElementById("btnToggleScreenShare").addEventListener("click", startScreenShare);
+            document.getElementById("btnOpenLiveViewerFromModal").addEventListener("click", openLiveScreenModal);
+            document.getElementById("btnWatchLiveScreen").addEventListener("click", openLiveScreenModal);
+            document.getElementById("btnCloseLiveScreen").addEventListener("click", closeLiveScreenModal);
+            document.getElementById("btnStopShareFromViewer").addEventListener("click", stopScreenShare);
+            document.getElementById("screenShareRateSelect").addEventListener("change", restartScreenShareTimer);
             document.getElementById("btnPrevSlide").addEventListener("click", () => {
                 currentSlideIndex = (currentSlideIndex - 1 + DEMO_SLIDES.length) % DEMO_SLIDES.length;
                 publishSlide(DEMO_SLIDES[currentSlideIndex]);

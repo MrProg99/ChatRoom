@@ -1,0 +1,3061 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Bureau Virtuel 3D — Auditorium, Avatars &amp; IA</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+            background-color: #0b1120;
+            margin: 0;
+            padding: 0;
+        }
+        #threeContainer {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            cursor: grab;
+        }
+        #threeContainer:active {
+            cursor: grabbing;
+        }
+        canvas {
+            display: block;
+            touch-action: none;
+        }
+        .glass {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+        }
+        .glass-strong {
+            background: rgba(15, 23, 42, 0.94);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid rgba(148, 163, 184, 0.25);
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.35);
+            border-radius: 9999px;
+        }
+        .emote-btn {
+            transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.15s;
+        }
+        .emote-btn:hover {
+            transform: translateY(-3px) scale(1.15);
+        }
+        .swatch-btn {
+            transition: transform 0.15s ease, border-color 0.15s ease;
+        }
+        .swatch-btn:hover {
+            transform: scale(1.12);
+        }
+    </style>
+</head>
+<body class="text-slate-100">
+
+    <!-- ==================== SCÈNE 3D PRINCIPALE ==================== -->
+    <div id="threeContainer"></div>
+
+    <!-- ==================== STUDIO DE PARAMÉTRAGE D'AVATAR 3D ==================== -->
+    <div id="avatarStudioModal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-3 sm:p-6">
+        <div class="w-full max-w-5xl max-h-[92vh] glass-strong rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+            <!-- En-tête Studio -->
+            <div class="px-5 py-4 border-b border-slate-700/70 flex items-center justify-between bg-slate-900/60">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-2xl bg-indigo-500/20 border border-indigo-400/40 flex items-center justify-center text-xl">🎨</div>
+                    <div>
+                        <h1 class="text-lg sm:text-xl font-extrabold text-white tracking-tight">Bureau Virtuel 3D — Studio Avatar</h1>
+                        <p class="text-xs text-slate-400">Personnalisez votre avatar 3D articulé avant de rejoindre le bureau et l'auditorium.</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="btnRandomAvatar" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-slate-100 transition-colors">
+                        🎲 Aléatoire
+                    </button>
+                    <button id="btnCloseStudio" type="button" class="hidden px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold">
+                        Fermer ✕
+                    </button>
+                </div>
+            </div>
+
+            <!-- Corps du Studio -->
+            <div class="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+                <!-- Aperçu 3D rotatif -->
+                <div class="relative w-full lg:w-[42%] h-64 sm:h-72 lg:h-auto bg-gradient-to-b from-slate-900 via-indigo-950/40 to-slate-950 border-b lg:border-b-0 lg:border-r border-slate-800 flex flex-col shrink-0">
+                    <div id="previewContainer" class="relative flex-1 w-full h-full cursor-grab active:cursor-grabbing"></div>
+                    <div class="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-slate-900/80 border border-slate-700/80 text-[11px] text-slate-300 pointer-events-none whitespace-nowrap">
+                        ↔ Glissez pour faire tourner l'avatar
+                    </div>
+                </div>
+
+                <!-- Paramètres -->
+                <div class="flex-1 overflow-y-auto p-5 space-y-5 bg-slate-950/30">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                            <label for="inputPseudo" class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Pseudonyme</label>
+                            <input id="inputPseudo" type="text" maxlength="16" placeholder="Ex: Alex, Sophie..." class="w-full px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+                        </div>
+                        <div>
+                            <label for="inputRole" class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Rôle / Titre</label>
+                            <input id="inputRole" type="text" maxlength="22" placeholder="Ex: Chef de projet, Dev..." class="w-full px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+                        </div>
+                        <div>
+                            <label for="inputStatus" class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Statut</label>
+                            <select id="inputStatus" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+                                <option value="Disponible">🟢 Disponible</option>
+                                <option value="Focus">💻 Focus</option>
+                                <option value="En réunion">🔴 En réunion</option>
+                                <option value="Pause café">☕ Pause café</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Morphologie</div>
+                        <div id="bodyTypePicker" class="grid grid-cols-3 gap-2"></div>
+                    </div>
+
+                    <div>
+                        <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Teint de peau &amp; Style</div>
+                        <div id="skinPicker" class="flex flex-wrap gap-2.5 items-center"></div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Coiffure 3D</div>
+                            <div id="hairStylePicker" class="grid grid-cols-3 gap-1.5"></div>
+                        </div>
+                        <div>
+                            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Couleur des cheveux</div>
+                            <div id="hairColorPicker" class="flex flex-wrap gap-2"></div>
+                        </div>
+                    </div>
+
+                    <div class="space-y-3">
+                        <div>
+                            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Style de tenue</div>
+                            <div id="outfitStylePicker" class="grid grid-cols-3 gap-2"></div>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Couleur du haut</div>
+                                <div id="topColorPicker" class="flex flex-wrap gap-2"></div>
+                            </div>
+                            <div>
+                                <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Couleur du pantalon</div>
+                                <div id="pantsColorPicker" class="flex flex-wrap gap-2"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Accessoire 3D</div>
+                        <div id="accessoryPicker" class="grid grid-cols-3 sm:grid-cols-6 gap-1.5"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Pied du Studio -->
+            <div class="px-5 py-3.5 border-t border-slate-800 bg-slate-900/80 flex items-center justify-end gap-3">
+                <button id="btnSaveAvatar" type="button" class="w-full sm:w-auto px-6 py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-bold text-sm shadow-lg shadow-indigo-500/30 transition-all active:scale-[0.98] flex items-center justify-center gap-2">
+                    <span id="btnSaveAvatarText">Entrer dans le bureau 3D</span>
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6"></path></svg>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== HUD (INTERFACE FLOTTANTE) ==================== -->
+    <div id="hudLayer" class="hidden pointer-events-none fixed inset-0 z-20">
+
+        <!-- Haut-Gauche : Zone, Statut & Bouton Mon Avatar -->
+        <div class="absolute top-3 left-3 flex flex-wrap items-center gap-2 pointer-events-auto">
+            <div class="glass rounded-2xl px-3.5 py-2 flex items-center gap-3 shadow-xl">
+                <div id="hudZoneIcon" class="w-8 h-8 rounded-xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-base">🏢</div>
+                <div>
+                    <div id="hudZoneName" class="text-xs font-bold text-white leading-tight">Hall central</div>
+                    <div class="text-[11px] text-slate-400 flex items-center gap-1.5">
+                        <span id="syncDot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                        <span id="syncText">Temps réel</span>
+                    </div>
+                </div>
+                <select id="hudStatusSelect" class="ml-1 bg-slate-900/90 border border-slate-700 text-xs rounded-xl px-2.5 py-1 text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer">
+                    <option value="Disponible">🟢 Disponible</option>
+                    <option value="Focus">💻 Focus</option>
+                    <option value="En réunion">🔴 En réunion</option>
+                    <option value="Pause café">☕ Pause café</option>
+                </select>
+            </div>
+
+            <button id="btnOpenStudio" type="button" class="glass hover:bg-slate-800/90 text-white px-3.5 py-2.5 rounded-2xl text-xs font-semibold shadow-xl flex items-center gap-2 transition-colors">
+                <span>🎨 Mon Avatar</span>
+                <kbd class="hidden sm:inline px-1.5 py-0.5 bg-slate-800 border border-slate-600 rounded text-[10px] text-slate-300">P</kbd>
+            </button>
+
+            <button id="btnToggleSound" type="button" class="glass hover:bg-slate-800/90 text-white px-3 py-2.5 rounded-2xl text-xs font-semibold shadow-xl flex items-center gap-1.5 transition-colors" title="Activer / Couper le son">
+                <span id="soundIcon">🔊</span>
+            </button>
+
+            <div id="coffeeBoostBadge" class="hidden items-center gap-1.5 bg-amber-500/20 border border-amber-400/40 text-amber-200 px-3 py-2 rounded-2xl text-xs font-semibold backdrop-blur-md shadow-lg animate-pulse">
+                <span>☕</span> Boost Caféine !
+            </div>
+        </div>
+
+        <!-- Haut-Droite : Collègues connectés & Contrôles -->
+        <div class="absolute top-3 right-3 flex flex-col items-end gap-2 pointer-events-auto">
+            <div class="glass rounded-2xl p-3 w-56 shadow-xl">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-bold text-white flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400"></span> Collègues
+                    </span>
+                    <span id="onlineCount" class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-indigo-500/25 text-indigo-200 border border-indigo-400/30">1</span>
+                </div>
+                <div id="colleaguesList" class="max-h-36 overflow-y-auto space-y-1.5 pr-1"></div>
+            </div>
+
+            <div class="hidden lg:flex items-center gap-2 glass rounded-xl px-3 py-1.5 text-[11px] text-slate-300 shadow-lg">
+                <span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-[10px] font-bold text-white">WASD</kbd> / <span class="text-indigo-300">Clic sol</span></span>
+                <span class="text-slate-600">•</span>
+                <span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-[10px] font-bold text-white">E</kbd> Interagir / S'asseoir</span>
+                <span class="text-slate-600">•</span>
+                <span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-[10px] font-bold text-white">Espace</kbd> Sauter / Se lever</span>
+            </div>
+        </div>
+
+        <!-- Indicateur d'interaction dynamique -->
+        <div id="interactPrompt" class="hidden absolute bottom-20 left-1/2 -translate-x-1/2 pointer-events-auto">
+            <button id="btnInteract" type="button" class="flex items-center gap-2.5 bg-indigo-600/95 hover:bg-indigo-500 text-white px-5 py-2.5 rounded-full shadow-2xl border border-indigo-300/40 text-sm font-semibold backdrop-blur-md transition-transform active:scale-95">
+                <kbd class="px-2 py-0.5 bg-indigo-900/80 rounded-md text-xs font-bold border border-indigo-300/30">E</kbd>
+                <span id="interactPromptText">Interagir</span>
+            </button>
+        </div>
+
+        <!-- Actions rapides d'audience (visible quand assis dans l'Auditorium) -->
+        <div id="audienceActions" class="hidden absolute bottom-32 left-1/2 -translate-x-1/2 pointer-events-auto flex items-center gap-2">
+            <button id="btnClap" type="button" class="glass-strong hover:bg-indigo-600/80 text-white px-4 py-2 rounded-full text-xs font-bold shadow-xl border border-indigo-400/40 transition-all active:scale-95">
+                👏 Applaudir
+            </button>
+            <button id="btnRaiseHand" type="button" class="glass-strong hover:bg-amber-600/80 text-white px-4 py-2 rounded-full text-xs font-bold shadow-xl border border-amber-400/40 transition-all active:scale-95">
+                ✋ Lever la main
+            </button>
+        </div>
+
+        <!-- Bas-Gauche : Chat Global -->
+        <div class="absolute bottom-3 left-3 w-72 sm:w-80 pointer-events-auto">
+            <div class="glass rounded-2xl shadow-xl flex flex-col overflow-hidden">
+                <div id="chatMessages" class="h-36 overflow-y-auto p-3 space-y-2 text-xs">
+                    <div class="text-slate-400 text-center text-[11px]">Bienvenue ! Visitez l'Auditorium à droite ou cliquez sur un siège pour vous asseoir.</div>
+                </div>
+                <form id="chatForm" class="p-2 border-t border-slate-700/60 flex gap-1.5 bg-slate-900/50">
+                    <input id="chatInput" type="text" maxlength="140" placeholder="Écrire un message (Entrée)..." class="flex-1 bg-slate-900/80 border border-slate-700/80 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+                    <button type="submit" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold transition-colors">Envoyer</button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Bas-Centre : Barre d'émotes rapides -->
+        <div class="absolute bottom-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 pointer-events-auto">
+            <div class="glass rounded-2xl px-2.5 py-1.5 flex items-center gap-1 shadow-xl">
+                <button type="button" class="emote-btn w-9 h-9 rounded-xl hover:bg-white/10 flex items-center justify-center text-lg" data-emote="👋" title="Saluer">👋</button>
+                <button type="button" class="emote-btn w-9 h-9 rounded-xl hover:bg-white/10 flex items-center justify-center text-lg" data-emote="👏" title="Applaudir">👏</button>
+                <button type="button" class="emote-btn w-9 h-9 rounded-xl hover:bg-white/10 flex items-center justify-center text-lg" data-emote="💡" title="Idée !">💡</button>
+                <button type="button" class="emote-btn w-9 h-9 rounded-xl hover:bg-white/10 flex items-center justify-center text-lg" data-emote="☕" title="Café">☕</button>
+            </div>
+        </div>
+
+        <!-- Notifications Toast -->
+        <div id="toastContainer" class="fixed top-16 left-1/2 -translate-x-1/2 flex flex-col gap-2 items-center pointer-events-none"></div>
+    </div>
+
+    <!-- ==================== MODALE : TABLEAU BLANC 3D ==================== -->
+    <div id="whiteboardModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-6">
+        <div class="w-full max-w-3xl max-h-[85vh] glass-strong rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-700/70 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <span class="text-2xl">📋</span>
+                    <div>
+                        <h2 class="text-base font-bold text-white">Tableau Blanc 3D Collaboratif</h2>
+                        <p class="text-xs text-slate-400">Ajoutez, réorganisez ou supprimez des post-its rendus en direct sur le mur 3D.</p>
+                    </div>
+                </div>
+                <button id="btnCloseWhiteboard" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">Fermer ✕</button>
+            </div>
+
+            <div class="p-4 border-b border-slate-800 flex flex-wrap items-center gap-2.5 bg-slate-900/50">
+                <input id="noteInput" type="text" maxlength="90" placeholder="Ajouter une idée, tâche ou objectif..." class="flex-1 min-w-[200px] bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <div id="noteColorPicker" class="flex items-center gap-1.5">
+                    <button type="button" data-hex="#fef08a" class="w-7 h-7 rounded-full bg-yellow-200 border-2 border-white shadow"></button>
+                    <button type="button" data-hex="#bae6fd" class="w-7 h-7 rounded-full bg-sky-200 border-2 border-transparent"></button>
+                    <button type="button" data-hex="#bbf7d0" class="w-7 h-7 rounded-full bg-emerald-200 border-2 border-transparent"></button>
+                    <button type="button" data-hex="#fecdd3" class="w-7 h-7 rounded-full bg-rose-200 border-2 border-transparent"></button>
+                    <button type="button" data-hex="#ddd6fe" class="w-7 h-7 rounded-full bg-violet-200 border-2 border-transparent"></button>
+                </div>
+                <button id="btnAddNote" type="button" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-sm font-semibold shadow">+ Coller</button>
+            </div>
+
+            <div id="whiteboardGrid" class="flex-1 overflow-y-auto p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5 bg-slate-950/40"></div>
+        </div>
+    </div>
+
+    <!-- ==================== MODALE : BORNE ASSISTANT IA (GEMINI) ==================== -->
+    <div id="aiModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-6">
+        <div class="w-full max-w-2xl h-[82vh] glass-strong border-indigo-500/40 rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+            <div class="px-5 py-4 bg-gradient-to-r from-indigo-950/90 to-slate-900/90 border-b border-indigo-500/30 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-2xl bg-indigo-500/20 border border-indigo-400/40 flex items-center justify-center text-xl">✨</div>
+                    <div>
+                        <h2 class="text-base font-bold text-white flex items-center gap-2">
+                            Borne IA Gemini
+                            <span class="px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-indigo-500/30 text-indigo-200 border border-indigo-400/30">Connectée</span>
+                        </h2>
+                        <p class="text-xs text-slate-400">Analyse le tableau blanc 3D en direct et génère des idées collaboratives.</p>
+                    </div>
+                </div>
+                <button id="btnCloseAI" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">Fermer ✕</button>
+            </div>
+
+            <div class="px-5 py-2.5 border-b border-slate-800 flex flex-wrap gap-2 bg-slate-900/60">
+                <button id="btnAISummarize" type="button" class="px-3 py-1.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/30 text-indigo-200 text-xs font-semibold transition-colors">
+                    ✨ Résumer le tableau blanc
+                </button>
+                <button id="btnAISuggest" type="button" class="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/30 text-emerald-200 text-xs font-semibold transition-colors">
+                    💡 Suggérer 3 idées (à coller sur le tableau)
+                </button>
+            </div>
+
+            <div id="aiChatMessages" class="flex-1 overflow-y-auto p-5 space-y-4 text-sm">
+                <div class="flex gap-3">
+                    <div class="w-8 h-8 rounded-full bg-indigo-600 flex items-center justify-center shrink-0 text-sm">🤖</div>
+                    <div class="bg-slate-800/90 border border-slate-700 rounded-2xl rounded-tl-none px-4 py-3 text-slate-200 max-w-[85%] leading-relaxed">
+                        Bonjour ! Je suis l'assistant <strong>Gemini</strong> du bureau 3D. Je peux résumer les post-its du tableau blanc, proposer des idées et les coller directement sur le mur de la salle de réunion.
+                    </div>
+                </div>
+            </div>
+
+            <form id="aiForm" class="p-3.5 border-t border-slate-800 bg-slate-900/80 flex gap-2">
+                <input id="aiInput" type="text" placeholder="Posez une question à Gemini..." class="flex-1 bg-slate-950/80 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <button id="btnSendAI" type="submit" class="px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white rounded-xl font-semibold text-sm shadow">
+                    Demander
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== MODALE : CONTRÔLE DE L'ÉCRAN GÉANT (AUDITORIUM) ==================== -->
+    <div id="screenModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-3 sm:p-6">
+        <div class="w-full max-w-3xl max-h-[88vh] glass-strong border-sky-500/40 rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+            <div class="px-5 py-4 bg-gradient-to-r from-slate-900 to-indigo-950 border-b border-slate-700/80 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-2xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-xl">🎬</div>
+                    <div>
+                        <h2 class="text-base font-bold text-white">Contrôle de l'Écran Géant — Auditorium</h2>
+                        <p class="text-xs text-slate-400">Synchronisé en temps réel pour toute l'audience assise en salle.</p>
+                    </div>
+                </div>
+                <button id="btnCloseScreen" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">Fermer ✕</button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-5 space-y-5">
+                <!-- Navigation diapositives prêtes pour la démo -->
+                <div class="p-4 rounded-2xl bg-slate-900/80 border border-slate-700/70 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <div class="text-xs font-bold uppercase tracking-wider text-sky-400">Diapositives de démonstration</div>
+                        <div id="slideCounterLabel" class="text-sm font-semibold text-white mt-0.5">Diapo 1 / 4 — Bienvenue</div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button id="btnPrevSlide" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-white">← Précédente</button>
+                        <button id="btnNextSlide" type="button" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">Suivante →</button>
+                    </div>
+                </div>
+
+                <!-- Génération IA Gemini -->
+                <div class="p-4 rounded-2xl bg-indigo-950/40 border border-indigo-500/30 space-y-3">
+                    <div class="text-xs font-bold uppercase tracking-wider text-indigo-300 flex items-center gap-2">
+                        <span>✨ Assistant de Présentation Gemini</span>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <input id="aiSlideTopic" type="text" placeholder="Sujet de la diapo (ex: L'IA dans le service client)..." class="flex-1 min-w-[220px] px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <button id="btnGenAISlide" type="button" class="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs font-bold shadow">
+                            ✨ Générer avec Gemini
+                        </button>
+                    </div>
+                    <div>
+                        <button id="btnProjectBoard" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/40 text-emerald-200 text-xs font-semibold transition-colors">
+                            📋 Projeter le résumé du tableau blanc sur l'écran géant
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Éditeur manuel rapide -->
+                <div class="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-3">
+                    <div class="text-xs font-bold uppercase tracking-wider text-slate-400">Éditeur rapide personnalisé</div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <input id="screenTitleInput" type="text" placeholder="Titre principal..." class="px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:ring-1 focus:ring-sky-500">
+                        <input id="screenSubtitleInput" type="text" placeholder="Sous-titre..." class="px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:ring-1 focus:ring-sky-500">
+                    </div>
+                    <textarea id="screenBulletsInput" rows="3" placeholder="Un point clé par ligne..." class="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:ring-1 focus:ring-sky-500"></textarea>
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs text-slate-400">Thème :</span>
+                            <select id="screenThemeSelect" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white">
+                                <option value="indigo">Indigo Moderne</option>
+                                <option value="emerald">Émeraude Innovation</option>
+                                <option value="cyan">Cyan Futuriste</option>
+                                <option value="amber">Ambre Chaleureux</option>
+                            </select>
+                        </div>
+                        <button id="btnApplyCustomSlide" type="button" class="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shadow">
+                            🎬 Projeter sur l'écran 3D
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== SCRIPT PRINCIPAL (THREE.JS + FIREBASE + GEMINI) ==================== -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const THREE = window.THREE;
+
+        // =========================================================================
+        // 1. CONSTANTES & OPTIONS DE PERSONNALISATION
+        // =========================================================================
+        const STORAGE_KEY = "bureau_virtuel_3d_avatar_v2";
+
+        const BODY_TYPES = [
+            { id: "compact", label: "Compact", scaleX: 1.08, scaleY: 0.88, scaleZ: 1.08 },
+            { id: "standard", label: "Standard", scaleX: 1.0, scaleY: 1.0, scaleZ: 1.0 },
+            { id: "tall", label: "Grand", scaleX: 0.94, scaleY: 1.14, scaleZ: 0.94 }
+        ];
+
+        const SKIN_TONES = [
+            { id: "fair", hex: "#fde2c4", label: "Clair" },
+            { id: "light", hex: "#f3c69f", label: "Pêche" },
+            { id: "medium", hex: "#d99b6c", label: "Médium" },
+            { id: "tan", hex: "#b5764c", label: "Hâlé" },
+            { id: "dark", hex: "#7c4a2d", label: "Foncé" },
+            { id: "cyber", hex: "#334155", label: "🤖 Cyber", isCyber: true }
+        ];
+
+        const HAIR_STYLES = [
+            { id: "short", label: "Court" },
+            { id: "bob", label: "Carré" },
+            { id: "afro", label: "Afro" },
+            { id: "mohawk", label: "Crête" },
+            { id: "bun", label: "Chignon" },
+            { id: "none", label: "Chauve" }
+        ];
+
+        const HAIR_COLORS = ["#1e293b", "#451a03", "#92400e", "#eab308", "#dc2626", "#6366f1", "#e2e8f0"];
+
+        const OUTFIT_STYLES = [
+            { id: "classic", label: "Classique" },
+            { id: "shirt", label: "Chemise + Cravate" },
+            { id: "hoodie", label: "Hoodie" }
+        ];
+
+        const TOP_COLORS = ["#6366f1", "#ec4899", "#10b981", "#f59e0b", "#0ea5e9", "#8b5cf6", "#ef4444", "#f8fafc"];
+        const PANTS_COLORS = ["#1e293b", "#334155", "#1e3a8a", "#475569", "#78350f", "#0f172a"];
+
+        const ACCESSORIES = [
+            { id: "none", label: "Aucun" },
+            { id: "glasses", label: "👓 Lunettes" },
+            { id: "sunglasses", label: "🕶️ Soleil" },
+            { id: "headphones", label: "🎧 Casque" },
+            { id: "cap", label: "🧢 Casquette" },
+            { id: "crown", label: "👑 Couronne" }
+        ];
+
+        const DEMO_SLIDES = [
+            {
+                title: "Bienvenue au Bureau Virtuel 3D",
+                subtitle: "Preuve de concept — Collaboration & Intelligence Artificielle",
+                bullets: [
+                    "Un espace 3D interactif accessible depuis un simple navigateur",
+                    "Avatars personnalisables et présence temps réel via Firebase",
+                    "Installez-vous dans l'auditorium : cliquez sur un siège ou appuyez sur E"
+                ],
+                theme: "indigo"
+            },
+            {
+                title: "Pourquoi l'IA transforme notre quotidien",
+                subtitle: "Passer de l'idée à l'action en quelques secondes",
+                bullets: [
+                    "Synthèse instantanée des brainstormings et comptes-rendus",
+                    "Prototypage rapide d'applications et d'outils internes",
+                    "Un copilote disponible 24/7 pour toute l'équipe"
+                ],
+                theme: "cyan"
+            },
+            {
+                title: "Démo en direct : 3D + Temps Réel + Gemini",
+                subtitle: "Tout ce que vous voyez a été généré en JavaScript",
+                bullets: [
+                    "Tableau blanc 3D collaboratif mis à jour en direct",
+                    "Borne IA capable de lire et résumer les post-its de l'équipe",
+                    "Écran géant d'auditorium piloté par Gemini"
+                ],
+                theme: "emerald"
+            },
+            {
+                title: "Questions & Discussion",
+                subtitle: "Quels cas d'usage voulez-vous tester en premier ?",
+                bullets: [
+                    "Utilisez le bouton ✋ Lever la main ou le chat en direct",
+                    "Proposez un sujet sur le pupitre pour générer une diapo IA",
+                    "Merci à toute l'équipe !"
+                ],
+                theme: "amber"
+            }
+        ];
+
+        function drawRoundRect(ctx, x, y, w, h, r) {
+            ctx.beginPath();
+            ctx.moveTo(x + r, y);
+            ctx.lineTo(x + w - r, y);
+            ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+            ctx.lineTo(x + w, y + h - r);
+            ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+            ctx.lineTo(x + r, y + h);
+            ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+            ctx.lineTo(x, y + r);
+            ctx.quadraticCurveTo(x, y, x + r, y);
+            ctx.closePath();
+        }
+
+        function escapeHtml(str) {
+            return String(str || "").replace(/[&<>"']/g, s => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[s]));
+        }
+
+        function loadSavedAvatarConfig() {
+            const defaults = {
+                name: "",
+                role: "Collaborateur",
+                status: "Disponible",
+                bodyType: "standard",
+                skinTone: "light",
+                hairStyle: "short",
+                hairColor: "#1e293b",
+                outfitStyle: "classic",
+                topColor: "#6366f1",
+                pantsColor: "#1e293b",
+                accessory: "none"
+            };
+            try {
+                const raw = window.localStorage.getItem(STORAGE_KEY);
+                if (raw) return { ...defaults, ...JSON.parse(raw) };
+            } catch (e) {}
+            return defaults;
+        }
+
+        function saveAvatarConfig(cfg) {
+            try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg)); } catch (e) {}
+        }
+
+        // =========================================================================
+        // 2. ÉTAT GLOBAL & FIREBASE
+        // =========================================================================
+        const appId = typeof __app_id !== "undefined" ? __app_id : "bureau-virtuel-3d-poc";
+        const firebaseConfig = typeof __firebase_config !== "undefined" ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== "undefined" ? __initial_auth_token : null;
+
+        let db = null, auth = null, currentUser = null, isFirebaseReady = false;
+        let selectedNoteHex = "#fef08a";
+
+        const savedCfg = loadSavedAvatarConfig();
+        const localPlayer = {
+            id: "local_" + Math.random().toString(36).slice(2, 9),
+            ...savedCfg,
+            name: savedCfg.name || "Invité",
+            x: 0, y: 0, z: 2.5, rotY: Math.PI,
+            sittingSeatId: null,
+            raiseHandUntil: 0,
+            targetMove: null,
+            coffeeBoostUntil: 0,
+            hasCoffee: false,
+            bubbleText: "", bubbleUntil: 0,
+            emote: "", emoteUntil: 0,
+            zone: "Hall central",
+            joined: false
+        };
+
+        let draftAvatar = { ...savedCfg };
+        const remotePlayers = new Map();
+        let chatMessages = [];
+        let whiteboardNotes = [];
+        let currentSlideIndex = 0;
+        let currentSlide = { ...DEMO_SLIDES[0] };
+
+        let activeModal = "studio"; // "studio" | "whiteboard" | "ai" | "screen" | null
+        let nearbyInteractable = null;
+
+        const keys = { forward: false, backward: false, left: false, right: false, shift: false };
+
+        // Physique du saut & Audio synthétisé (Web Audio API)
+        const JUMP_FORCE = 7.5;
+        const GRAVITY = 22.0;
+        const jumpState = { y: 0, vy: 0, isGrounded: true, landBounce: 0 };
+
+        let audioCtx = null;
+        let soundEnabled = true;
+
+        function getAudioContext() {
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) audioCtx = new AudioContextClass();
+            }
+            if (audioCtx && audioCtx.state === "suspended") {
+                audioCtx.resume().catch(() => {});
+            }
+            return audioCtx;
+        }
+
+        function playJumpSound() {
+            if (!soundEnabled) return;
+            const ctx = getAudioContext();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(220, now);
+            osc.frequency.exponentialRampToValueAtTime(520, now + 0.11);
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.14, now + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.14);
+        }
+
+        function playLandSound() {
+            if (!soundEnabled) return;
+            const ctx = getAudioContext();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(145, now);
+            osc.frequency.exponentialRampToValueAtTime(52, now + 0.075);
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.18, now + 0.008);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.09);
+        }
+
+        // Three.js scène principale
+        let scene, camera, renderer, clock, raycaster, floorMesh, clickMarker;
+        let localAvatarGroup = null;
+        let whiteboardCanvas, whiteboardCtx, whiteboardTexture;
+        let giantScreenCanvas, giantScreenCtx, giantScreenTexture;
+        let aiCoreGroup, aiRing1, aiRing2;
+
+        const colliders = [];
+        const interactables = [];
+        const SEATS = []; // Tous les sièges assisables du bureau & auditorium
+        const activeParticles = [];
+
+        const camOrbit = { yaw: 0, pitch: 0.42, distance: 10.5, isDragging: false, lastX: 0, lastY: 0 };
+
+        // Studio 3D preview
+        let previewScene = null, previewCamera = null, previewRenderer = null, previewAvatarGroup = null;
+        const previewOrbit = { rotY: 0.35, isDragging: false, lastX: 0 };
+
+        // =========================================================================
+        // 3. INITIALISATION FIREBASE
+        // =========================================================================
+        async function initFirebase() {
+            if (!firebaseConfig) {
+                setOfflineDemoMode("Mode démo local", "bg-amber-400");
+                return;
+            }
+            try {
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                if (initialAuthToken) {
+                    const cred = await signInWithCustomToken(auth, initialAuthToken);
+                    currentUser = cred.user;
+                } else {
+                    const cred = await signInAnonymously(auth);
+                    currentUser = cred.user;
+                }
+
+                localPlayer.id = currentUser.uid;
+                isFirebaseReady = true;
+                setupFirestoreListeners();
+            } catch (err) {
+                console.warn("Firebase indisponible, bascule en mode local :", err);
+                setOfflineDemoMode("Mode local", "bg-amber-400");
+            }
+        }
+
+        function setOfflineDemoMode(label, dotClass) {
+            const dot = document.getElementById("syncDot");
+            const txt = document.getElementById("syncText");
+            if (dot) dot.className = `w-1.5 h-1.5 rounded-full ${dotClass}`;
+            if (txt) txt.textContent = label;
+            if (whiteboardNotes.length === 0) {
+                whiteboardNotes = [
+                    { id: "demo1", text: "Automatiser les comptes-rendus de réunion avec Gemini", author: "Sophie", color: "#fef08a", order: 1, createdAt: Date.now() - 10000 },
+                    { id: "demo2", text: "Créer un assistant FAQ interne pour les nouveaux collègues", author: "Marc", color: "#bae6fd", order: 2, createdAt: Date.now() - 5000 }
+                ];
+                redrawWhiteboardTexture();
+            }
+        }
+
+        function setupFirestoreListeners() {
+            if (!isFirebaseReady || !currentUser) return;
+
+            // 1. Joueurs temps réel
+            try {
+                const playersCol = collection(db, "artifacts", appId, "public", "data", "players");
+                onSnapshot(playersCol, (snap) => {
+                    const now = Date.now();
+                    const activeIds = new Set();
+
+                    snap.forEach(docSnap => {
+                        const data = docSnap.data();
+                        const id = docSnap.id;
+                        if (now - (data.lastSeen || 0) > 45000) return;
+                        activeIds.add(id);
+                        if (id === localPlayer.id) return;
+
+                        let rp = remotePlayers.get(id);
+                        const appearanceKey = JSON.stringify([
+                            data.bodyType, data.skinTone, data.hairStyle, data.hairColor,
+                            data.outfitStyle, data.topColor, data.pantsColor, data.accessory
+                        ]);
+
+                        if (!rp) {
+                            const group = buildArticulatedAvatar(data);
+                            group.position.set(data.x || 0, data.y || 0, data.z || 2);
+                            scene.add(group);
+                            rp = {
+                                data,
+                                appearanceKey,
+                                meshGroup: group,
+                                targetX: data.x || 0,
+                                targetY: data.y || 0,
+                                targetZ: data.z || 2,
+                                targetRotY: data.rotY || 0
+                            };
+                            remotePlayers.set(id, rp);
+                        } else {
+                            if (rp.appearanceKey !== appearanceKey) {
+                                const pos = rp.meshGroup.position.clone();
+                                scene.remove(rp.meshGroup);
+                                rp.meshGroup = buildArticulatedAvatar(data);
+                                rp.meshGroup.position.copy(pos);
+                                scene.add(rp.meshGroup);
+                                rp.appearanceKey = appearanceKey;
+                                spawnAvatarParticles(pos, data.topColor || "#6366f1");
+                            } else if (rp.data.status !== data.status || rp.data.name !== data.name || rp.data.role !== data.role || rp.data.hasCoffee !== data.hasCoffee) {
+                                updateAvatarLabel(rp.meshGroup, data);
+                            }
+
+                            if (rp.data.bubbleText !== data.bubbleText || rp.data.bubbleUntil !== data.bubbleUntil) {
+                                updateAvatarBubble(rp.meshGroup, data.bubbleText, data.bubbleUntil);
+                            }
+                            if (rp.data.emote !== data.emote || rp.data.emoteUntil !== data.emoteUntil) {
+                                updateAvatarEmote(rp.meshGroup, data.emote, data.emoteUntil);
+                            }
+
+                            rp.data = data;
+                            rp.targetX = data.x ?? rp.targetX;
+                            rp.targetY = data.y ?? 0;
+                            rp.targetZ = data.z ?? rp.targetZ;
+                            rp.targetRotY = data.rotY ?? rp.targetRotY;
+                        }
+                    });
+
+                    for (const [id, rp] of remotePlayers.entries()) {
+                        if (!activeIds.has(id)) {
+                            scene.remove(rp.meshGroup);
+                            remotePlayers.delete(id);
+                        }
+                    }
+                    renderColleaguesList();
+                }, (err) => console.warn("Erreur players snapshot:", err));
+            } catch (e) { console.warn(e); }
+
+            // 2. Chat temps réel
+            try {
+                const msgCol = collection(db, "artifacts", appId, "public", "data", "messages");
+                onSnapshot(msgCol, (snap) => {
+                    const list = [];
+                    snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+                    list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+                    chatMessages = list.slice(-50);
+                    renderChatMessages();
+                }, (err) => console.warn("Erreur messages snapshot:", err));
+            } catch (e) { console.warn(e); }
+
+            // 3. Post-its Tableau Blanc 3D
+            try {
+                const notesCol = collection(db, "artifacts", appId, "public", "data", "notes");
+                onSnapshot(notesCol, (snap) => {
+                    const list = [];
+                    snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+                    list.sort((a, b) => (a.order ?? a.createdAt ?? 0) - (b.order ?? b.createdAt ?? 0));
+                    whiteboardNotes = list;
+                    redrawWhiteboardTexture();
+                    if (activeModal === "whiteboard") renderWhiteboardModal();
+                }, (err) => console.warn("Erreur notes snapshot:", err));
+            } catch (e) { console.warn(e); }
+
+            // 4. Écran géant de l'Auditorium
+            try {
+                const presDoc = doc(db, "artifacts", appId, "public", "data", "presentation", "main");
+                onSnapshot(presDoc, (docSnap) => {
+                    if (docSnap.exists()) {
+                        const data = docSnap.data();
+                        currentSlide = {
+                            title: data.title || DEMO_SLIDES[0].title,
+                            subtitle: data.subtitle || "",
+                            bullets: Array.isArray(data.bullets) ? data.bullets : [],
+                            theme: data.theme || "indigo"
+                        };
+                        redrawGiantScreenTexture();
+                        if (activeModal === "screen") syncScreenModalInputs();
+                    }
+                }, (err) => console.warn("Erreur presentation snapshot:", err));
+            } catch (e) { console.warn(e); }
+        }
+
+        let lastSync = 0;
+        async function syncLocalPlayer(force = false) {
+            if (!localPlayer.joined || !isFirebaseReady || !currentUser) return;
+            const now = Date.now();
+            if (!force && now - lastSync < 120) return;
+            lastSync = now;
+            try {
+                const ref = doc(db, "artifacts", appId, "public", "data", "players", localPlayer.id);
+                await setDoc(ref, {
+                    name: localPlayer.name,
+                    role: localPlayer.role,
+                    status: localPlayer.status,
+                    bodyType: localPlayer.bodyType,
+                    skinTone: localPlayer.skinTone,
+                    hairStyle: localPlayer.hairStyle,
+                    hairColor: localPlayer.hairColor,
+                    outfitStyle: localPlayer.outfitStyle,
+                    topColor: localPlayer.topColor,
+                    pantsColor: localPlayer.pantsColor,
+                    accessory: localPlayer.accessory,
+                    hasCoffee: localPlayer.hasCoffee,
+                    sittingSeatId: localPlayer.sittingSeatId || null,
+                    raiseHandUntil: localPlayer.raiseHandUntil || 0,
+                    x: Number(localPlayer.x.toFixed(2)),
+                    y: Number(localPlayer.y.toFixed(2)),
+                    z: Number(localPlayer.z.toFixed(2)),
+                    rotY: Number(localPlayer.rotY.toFixed(2)),
+                    bubbleText: localPlayer.bubbleUntil > now ? localPlayer.bubbleText : "",
+                    bubbleUntil: localPlayer.bubbleUntil,
+                    emote: localPlayer.emoteUntil > now ? localPlayer.emote : "",
+                    emoteUntil: localPlayer.emoteUntil,
+                    zone: localPlayer.zone,
+                    lastSeen: now
+                });
+            } catch (e) {}
+        }
+
+        setInterval(() => { if (localPlayer.joined) syncLocalPlayer(true); }, 10000);
+        window.addEventListener("beforeunload", () => {
+            if (isFirebaseReady && currentUser && localPlayer.joined) {
+                deleteDoc(doc(db, "artifacts", appId, "public", "data", "players", localPlayer.id)).catch(() => {});
+            }
+        });
+
+        // =========================================================================
+        // 4. CONSTRUCTION DES AVATARS 3D ARTICULÉS (MARCHE + POSE ASSISE)
+        // =========================================================================
+        function buildArticulatedAvatar(cfg, includeSprites = true) {
+            const root = new THREE.Group();
+            const bodyDef = BODY_TYPES.find(b => b.id === cfg.bodyType) || BODY_TYPES[1];
+            const skinDef = SKIN_TONES.find(s => s.id === cfg.skinTone) || SKIN_TONES[1];
+
+            const shadow = new THREE.Mesh(
+                new THREE.CircleGeometry(0.52, 20),
+                new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25 })
+            );
+            shadow.rotation.x = -Math.PI / 2;
+            shadow.position.y = 0.025;
+            root.add(shadow);
+
+            const bodyGroup = new THREE.Group();
+            bodyGroup.name = "bodyGroup";
+            bodyGroup.scale.set(bodyDef.scaleX, bodyDef.scaleY, bodyDef.scaleZ);
+            root.add(bodyGroup);
+
+            const skinMat = new THREE.MeshStandardMaterial({
+                color: skinDef.hex,
+                roughness: skinDef.isCyber ? 0.25 : 0.55,
+                metalness: skinDef.isCyber ? 0.65 : 0.05
+            });
+            const topMat = new THREE.MeshStandardMaterial({ color: cfg.topColor || "#6366f1", roughness: 0.5 });
+            const pantsMat = new THREE.MeshStandardMaterial({ color: cfg.pantsColor || "#1e293b", roughness: 0.6 });
+            const shoeMat = new THREE.MeshStandardMaterial({ color: "#0f172a", roughness: 0.4 });
+            const hairMat = new THREE.MeshStandardMaterial({ color: cfg.hairColor || "#1e293b", roughness: 0.65 });
+
+            // Jambes articulées (pivot au bassin)
+            function createLeg(xOffset) {
+                const pivot = new THREE.Group();
+                pivot.position.set(xOffset, 0.56, 0);
+                const legMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.095, 0.52, 12), pantsMat);
+                legMesh.position.y = -0.26;
+                legMesh.castShadow = true;
+                pivot.add(legMesh);
+
+                const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, 0.28), shoeMat);
+                shoe.position.set(0, -0.52, 0.04);
+                shoe.castShadow = true;
+                pivot.add(shoe);
+                return pivot;
+            }
+            const leftLeg = createLeg(-0.14); leftLeg.name = "leftLeg";
+            const rightLeg = createLeg(0.14); rightLeg.name = "rightLeg";
+            bodyGroup.add(leftLeg, rightLeg);
+
+            // Torse
+            const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.25, 0.64, 16), topMat);
+            torso.position.y = 0.88;
+            torso.castShadow = true;
+            bodyGroup.add(torso);
+
+            if (cfg.outfitStyle === "shirt") {
+                const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.21, 0.1, 14), new THREE.MeshStandardMaterial({ color: "#f8fafc" }));
+                collar.position.y = 1.18;
+                bodyGroup.add(collar);
+                const tie = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.36, 0.04), new THREE.MeshStandardMaterial({ color: "#e11d48" }));
+                tie.position.set(0, 0.96, 0.26);
+                bodyGroup.add(tie);
+            } else if (cfg.outfitStyle === "hoodie") {
+                const hood = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.08, 10, 20), topMat);
+                hood.rotation.x = Math.PI / 2.2;
+                hood.position.set(0, 1.16, -0.06);
+                bodyGroup.add(hood);
+                const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.06), topMat);
+                pocket.position.set(0, 0.72, 0.24);
+                bodyGroup.add(pocket);
+            }
+
+            // Bras articulés (pivot aux épaules)
+            function createArm(xOffset) {
+                const pivot = new THREE.Group();
+                pivot.position.set(xOffset, 1.12, 0);
+                const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.44, 12), topMat);
+                sleeve.position.y = -0.22;
+                sleeve.castShadow = true;
+                pivot.add(sleeve);
+
+                const hand = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 12), skinMat);
+                hand.position.y = -0.46;
+                hand.castShadow = true;
+                pivot.add(hand);
+                return pivot;
+            }
+            const leftArm = createArm(-0.37); leftArm.name = "leftArm";
+            const rightArm = createArm(0.37); rightArm.name = "rightArm";
+            bodyGroup.add(leftArm, rightArm);
+
+            // Tête
+            const headGroup = new THREE.Group();
+            headGroup.position.y = 1.44;
+            bodyGroup.add(headGroup);
+
+            const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.27, 20, 20), skinMat);
+            headMesh.castShadow = true;
+            headGroup.add(headMesh);
+
+            if (skinDef.isCyber) {
+                const visor = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.38, 0.11, 0.12),
+                    new THREE.MeshStandardMaterial({ color: "#38bdf8", emissive: "#0ea5e9", emissiveIntensity: 1.2, roughness: 0.1 })
+                );
+                visor.position.set(0, 0.03, 0.22);
+                headGroup.add(visor);
+            } else {
+                const eyeMat = new THREE.MeshBasicMaterial({ color: "#0f172a" });
+                const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 10), eyeMat);
+                eyeL.position.set(-0.09, 0.03, 0.24);
+                const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 10), eyeMat);
+                eyeR.position.set(0.09, 0.03, 0.24);
+                headGroup.add(eyeL, eyeR);
+            }
+
+            // Coiffures 3D
+            if (cfg.hairStyle === "short") {
+                const cap = new THREE.Mesh(new THREE.SphereGeometry(0.285, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), hairMat);
+                cap.position.y = 0.02;
+                headGroup.add(cap);
+            } else if (cfg.hairStyle === "bob") {
+                const topH = new THREE.Mesh(new THREE.SphereGeometry(0.295, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+                topH.position.y = 0.02;
+                const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.28, 0.28), hairMat);
+                sideL.position.set(-0.24, -0.06, -0.04);
+                const sideR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.28, 0.28), hairMat);
+                sideR.position.set(0.24, -0.06, -0.04);
+                const backH = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.3, 0.12), hairMat);
+                backH.position.set(0, -0.06, -0.22);
+                headGroup.add(topH, sideL, sideR, backH);
+            } else if (cfg.hairStyle === "afro") {
+                const afro = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 16), hairMat);
+                afro.position.set(0, 0.12, -0.04);
+                headGroup.add(afro);
+            } else if (cfg.hairStyle === "mohawk") {
+                const crest = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.24, 0.44), hairMat);
+                crest.position.set(0, 0.28, -0.02);
+                headGroup.add(crest);
+            } else if (cfg.hairStyle === "bun") {
+                const baseH = new THREE.Mesh(new THREE.SphereGeometry(0.285, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), hairMat);
+                baseH.position.y = 0.02;
+                const bun = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 14), hairMat);
+                bun.position.set(0, 0.32, -0.1);
+                headGroup.add(baseH, bun);
+            }
+
+            // Accessoires 3D
+            if (cfg.accessory === "glasses" || cfg.accessory === "sunglasses") {
+                const isSun = cfg.accessory === "sunglasses";
+                const lensMat = new THREE.MeshStandardMaterial({
+                    color: isSun ? "#0f172a" : "#93c5fd",
+                    transparent: !isSun,
+                    opacity: isSun ? 1 : 0.45,
+                    metalness: isSun ? 0.6 : 0.1,
+                    roughness: 0.2
+                });
+                const frameMat = new THREE.MeshStandardMaterial({ color: "#1e293b" });
+                const lensL = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.08, 0.03), lensMat);
+                lensL.position.set(-0.09, 0.03, 0.27);
+                const lensR = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.08, 0.03), lensMat);
+                lensR.position.set(0.09, 0.03, 0.27);
+                const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.02, 0.03), frameMat);
+                bridge.position.set(0, 0.04, 0.27);
+                headGroup.add(lensL, lensR, bridge);
+            } else if (cfg.accessory === "headphones") {
+                const bandMat = new THREE.MeshStandardMaterial({ color: "#334155", metalness: 0.4 });
+                const padMat = new THREE.MeshStandardMaterial({ color: "#6366f1", roughness: 0.4 });
+                const band = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.03, 10, 24, Math.PI), bandMat);
+                band.position.y = 0.04;
+                const earL = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.07, 14), padMat);
+                earL.rotation.z = Math.PI / 2;
+                earL.position.set(-0.29, 0.01, 0);
+                const earR = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.07, 14), padMat);
+                earR.rotation.z = Math.PI / 2;
+                earR.position.set(0.29, 0.01, 0);
+                headGroup.add(band, earL, earR);
+            } else if (cfg.accessory === "cap") {
+                const capMat = new THREE.MeshStandardMaterial({ color: "#ef4444", roughness: 0.5 });
+                const dome = new THREE.Mesh(new THREE.SphereGeometry(0.29, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.48), capMat);
+                dome.position.y = 0.06;
+                const visor = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.035, 0.22), capMat);
+                visor.position.set(0, 0.09, 0.24);
+                headGroup.add(dome, visor);
+            } else if (cfg.accessory === "crown") {
+                const goldMat = new THREE.MeshStandardMaterial({ color: "#facc15", metalness: 0.7, roughness: 0.2 });
+                const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.16, 0.1, 14), goldMat);
+                ring.position.y = 0.31;
+                headGroup.add(ring);
+                for (let i = 0; i < 5; i++) {
+                    const ang = (i / 5) * Math.PI * 2;
+                    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.12, 8), goldMat);
+                    spike.position.set(Math.cos(ang) * 0.14, 0.41, Math.sin(ang) * 0.14);
+                    headGroup.add(spike);
+                }
+            }
+
+            if (includeSprites) {
+                const labelY = 2.08 * bodyDef.scaleY;
+                const labelSprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true }));
+                labelSprite.name = "labelSprite";
+                labelSprite.position.set(0, labelY, 0);
+                labelSprite.scale.set(2.5, 0.72, 1);
+                root.add(labelSprite);
+                updateAvatarLabel(root, cfg);
+
+                const bubbleSprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true }));
+                bubbleSprite.name = "bubbleSprite";
+                bubbleSprite.position.set(0, labelY + 0.72, 0);
+                bubbleSprite.scale.set(3.4, 0.85, 1);
+                bubbleSprite.visible = false;
+                root.add(bubbleSprite);
+
+                const emoteSprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true }));
+                emoteSprite.name = "emoteSprite";
+                emoteSprite.position.set(0, labelY + 0.68, 0);
+                emoteSprite.scale.set(0.9, 0.9, 1);
+                emoteSprite.visible = false;
+                root.add(emoteSprite);
+            }
+
+            return root;
+        }
+
+        function updateAvatarLabel(group, data) {
+            const sprite = group.getObjectByName("labelSprite");
+            if (!sprite) return;
+            const c = document.createElement("canvas");
+            c.width = 512; c.height = 148;
+            const ctx = c.getContext("2d");
+
+            ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
+            drawRoundRect(ctx, 24, 14, 464, 120, 44);
+            ctx.fill();
+            ctx.strokeStyle = "rgba(148, 163, 184, 0.42)";
+            ctx.lineWidth = 4;
+            ctx.stroke();
+
+            const st = data.status || "Disponible";
+            const dotColor = st === "En réunion" ? "#f43f5e" : st === "Focus" ? "#38bdf8" : st === "Pause café" ? "#fbbf24" : "#34d399";
+            ctx.fillStyle = dotColor;
+            ctx.beginPath();
+            ctx.arc(74, 74, 14, 0, Math.PI * 2);
+            ctx.fill();
+
+            const displayName = (data.name || "Invité").slice(0, 15) + (data.hasCoffee ? " ☕" : "");
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 32px Inter, sans-serif";
+            ctx.textAlign = "left";
+            ctx.fillText(displayName, 106, 62);
+
+            const roleTxt = (data.role || "Collaborateur").slice(0, 22);
+            ctx.fillStyle = "#94a3b8";
+            ctx.font = "22px Inter, sans-serif";
+            ctx.fillText(`${roleTxt} • ${st}`, 106, 102);
+
+            if (sprite.material.map) sprite.material.map.dispose();
+            sprite.material.map = new THREE.CanvasTexture(c);
+            sprite.material.needsUpdate = true;
+        }
+
+        function updateAvatarBubble(group, text, until) {
+            const sprite = group.getObjectByName("bubbleSprite");
+            if (!sprite) return;
+            if (!text || Date.now() > until) { sprite.visible = false; return; }
+            const c = document.createElement("canvas");
+            c.width = 640; c.height = 160;
+            const ctx = c.getContext("2d");
+            ctx.fillStyle = "#ffffff";
+            drawRoundRect(ctx, 20, 20, 600, 110, 32);
+            ctx.fill();
+            ctx.fillStyle = "#0f172a";
+            ctx.font = "bold 28px Inter, sans-serif";
+            ctx.textAlign = "center";
+            const txt = text.length > 36 ? text.slice(0, 36) + "…" : text;
+            ctx.fillText(txt, 320, 86);
+
+            if (sprite.material.map) sprite.material.map.dispose();
+            sprite.material.map = new THREE.CanvasTexture(c);
+            sprite.material.needsUpdate = true;
+            sprite.visible = true;
+            sprite.userData.until = until;
+        }
+
+        function updateAvatarEmote(group, emote, until) {
+            const sprite = group.getObjectByName("emoteSprite");
+            if (!sprite) return;
+            if (!emote || Date.now() > until) { sprite.visible = false; return; }
+            const c = document.createElement("canvas");
+            c.width = 128; c.height = 128;
+            const ctx = c.getContext("2d");
+            ctx.font = "84px sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(emote, 64, 68);
+
+            if (sprite.material.map) sprite.material.map.dispose();
+            sprite.material.map = new THREE.CanvasTexture(c);
+            sprite.material.needsUpdate = true;
+            sprite.visible = true;
+            sprite.userData.until = until;
+        }
+
+        // Animation articulée : Marche, Repos, Pose Assise, Saut & Lever la main
+        function animateAvatarPose(group, isMoving, isSitting, elapsed, raiseHandUntil = 0, airHeight = 0) {
+            const bg = group.getObjectByName("bodyGroup");
+            if (!bg) return;
+            const lLeg = bg.getObjectByName("leftLeg");
+            const rLeg = bg.getObjectByName("rightLeg");
+            const lArm = bg.getObjectByName("leftArm");
+            const rArm = bg.getObjectByName("rightArm");
+            const raisingHand = Date.now() < (raiseHandUntil || 0);
+
+            if (isSitting) {
+                bg.position.y = -0.32;
+                if (lLeg) lLeg.rotation.x = -Math.PI / 2;
+                if (rLeg) rLeg.rotation.x = -Math.PI / 2;
+                if (lArm) lArm.rotation.x = -0.45;
+                if (rArm) rArm.rotation.x = raisingHand ? -2.75 : -0.45;
+            } else if (airHeight > 0.06) {
+                const airFactor = Math.min(1, airHeight * 1.2);
+                bg.position.y = 0;
+                if (lLeg) lLeg.rotation.x = 0.35 * airFactor;
+                if (rLeg) rLeg.rotation.x = -0.25 * airFactor;
+                if (lArm) lArm.rotation.x = -0.9 * airFactor;
+                if (rArm) rArm.rotation.x = raisingHand ? -2.75 : -0.9 * airFactor;
+            } else if (isMoving) {
+                const swing = Math.sin(elapsed * 11) * 0.55;
+                bg.position.y = Math.abs(Math.sin(elapsed * 11)) * 0.08;
+                if (lLeg) lLeg.rotation.x = swing;
+                if (rLeg) rLeg.rotation.x = -swing;
+                if (lArm) lArm.rotation.x = -swing * 0.75;
+                if (rArm) rArm.rotation.x = raisingHand ? -2.75 : swing * 0.75;
+            } else {
+                bg.position.y = 0;
+                if (lLeg) lLeg.rotation.x *= 0.8;
+                if (rLeg) rLeg.rotation.x *= 0.8;
+                if (lArm) lArm.rotation.x *= 0.8;
+                if (rArm) rArm.rotation.x = raisingHand ? -2.75 : rArm.rotation.x * 0.8;
+            }
+        }
+
+        function spawnAvatarParticles(position, colorHex) {
+            if (!scene) return;
+            const mat = new THREE.MeshBasicMaterial({ color: colorHex || "#6366f1", transparent: true, opacity: 1 });
+            const geom = new THREE.SphereGeometry(0.08, 8, 8);
+            for (let i = 0; i < 18; i++) {
+                const m = new THREE.Mesh(geom, mat.clone());
+                m.position.set(position.x, position.y + 1.0, position.z);
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 1.5 + Math.random() * 2.5;
+                scene.add(m);
+                activeParticles.push({
+                    mesh: m,
+                    vx: Math.cos(angle) * speed,
+                    vy: 2.0 + Math.random() * 2.5,
+                    vz: Math.sin(angle) * speed,
+                    life: 1.0
+                });
+            }
+        }
+
+        // =========================================================================
+        // 5. STUDIO D'AVATAR 3D (APERÇU ROTATIF + CONTRÔLES)
+        // =========================================================================
+        function initPreviewRenderer() {
+            const container = document.getElementById("previewContainer");
+            if (!container) return;
+            const w = container.clientWidth || 320;
+            const h = container.clientHeight || 320;
+
+            if (!previewRenderer) {
+                previewScene = new THREE.Scene();
+                previewCamera = new THREE.PerspectiveCamera(40, w / h, 0.1, 30);
+                previewCamera.position.set(0, 1.35, 3.6);
+                previewCamera.lookAt(0, 1.0, 0);
+
+                previewRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+                previewRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                previewRenderer.setSize(w, h);
+                container.innerHTML = "";
+                container.appendChild(previewRenderer.domElement);
+
+                previewScene.add(new THREE.HemisphereLight("#ffffff", "#334155", 1.1));
+                const dir = new THREE.DirectionalLight("#ffffff", 0.9);
+                dir.position.set(3, 6, 5);
+                previewScene.add(dir);
+
+                const ped = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.85, 0.95, 0.12, 28),
+                    new THREE.MeshStandardMaterial({ color: "#1e293b", metalness: 0.4, roughness: 0.3 })
+                );
+                ped.position.y = -0.06;
+                previewScene.add(ped);
+
+                container.addEventListener("mousedown", (e) => { previewOrbit.isDragging = true; previewOrbit.lastX = e.clientX; });
+                window.addEventListener("mousemove", (e) => {
+                    if (!previewOrbit.isDragging) return;
+                    previewOrbit.rotY += (e.clientX - previewOrbit.lastX) * 0.012;
+                    previewOrbit.lastX = e.clientX;
+                });
+                window.addEventListener("mouseup", () => { previewOrbit.isDragging = false; });
+
+                container.addEventListener("touchstart", (e) => {
+                    if (e.touches.length === 1) { previewOrbit.isDragging = true; previewOrbit.lastX = e.touches[0].clientX; }
+                }, { passive: true });
+                window.addEventListener("touchmove", (e) => {
+                    if (previewOrbit.isDragging && e.touches.length === 1) {
+                        previewOrbit.rotY += (e.touches[0].clientX - previewOrbit.lastX) * 0.014;
+                        previewOrbit.lastX = e.touches[0].clientX;
+                    }
+                }, { passive: true });
+                window.addEventListener("touchend", () => { previewOrbit.isDragging = false; });
+            } else if (w > 0 && h > 0) {
+                previewCamera.aspect = w / h;
+                previewCamera.updateProjectionMatrix();
+                previewRenderer.setSize(w, h);
+            }
+            rebuildPreviewAvatar();
+        }
+
+        function rebuildPreviewAvatar() {
+            if (!previewScene) return;
+            if (previewAvatarGroup) previewScene.remove(previewAvatarGroup);
+            previewAvatarGroup = buildArticulatedAvatar(draftAvatar, false);
+            previewAvatarGroup.rotation.y = previewOrbit.rotY;
+            previewScene.add(previewAvatarGroup);
+        }
+
+        function renderStudioControls() {
+            document.getElementById("inputPseudo").value = draftAvatar.name || "";
+            document.getElementById("inputRole").value = draftAvatar.role || "Collaborateur";
+            document.getElementById("inputStatus").value = draftAvatar.status || "Disponible";
+
+            const btEl = document.getElementById("bodyTypePicker");
+            btEl.innerHTML = "";
+            BODY_TYPES.forEach(b => {
+                const active = draftAvatar.bodyType === b.id;
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = `px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${active ? "bg-indigo-600 border-indigo-400 text-white" : "bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800"}`;
+                btn.textContent = b.label;
+                btn.addEventListener("click", () => { draftAvatar.bodyType = b.id; renderStudioControls(); rebuildPreviewAvatar(); });
+                btEl.appendChild(btn);
+            });
+
+            const skinEl = document.getElementById("skinPicker");
+            skinEl.innerHTML = "";
+            SKIN_TONES.forEach(s => {
+                const active = draftAvatar.skinTone === s.id;
+                const btn = document.createElement("button");
+                btn.type = "button";
+                if (s.isCyber) {
+                    btn.className = `px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${active ? "bg-sky-500/25 border-sky-400 text-sky-200 ring-2 ring-sky-400/40" : "bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800"}`;
+                    btn.textContent = s.label;
+                } else {
+                    btn.className = `swatch-btn w-8 h-8 rounded-full border-2 ${active ? "border-white scale-110 ring-2 ring-indigo-500" : "border-slate-700"}`;
+                    btn.style.backgroundColor = s.hex;
+                    btn.title = s.label;
+                }
+                btn.addEventListener("click", () => { draftAvatar.skinTone = s.id; renderStudioControls(); rebuildPreviewAvatar(); });
+                skinEl.appendChild(btn);
+            });
+
+            const hsEl = document.getElementById("hairStylePicker");
+            hsEl.innerHTML = "";
+            HAIR_STYLES.forEach(h => {
+                const active = draftAvatar.hairStyle === h.id;
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = `px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors ${active ? "bg-indigo-600 border-indigo-400 text-white" : "bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800"}`;
+                btn.textContent = h.label;
+                btn.addEventListener("click", () => { draftAvatar.hairStyle = h.id; renderStudioControls(); rebuildPreviewAvatar(); });
+                hsEl.appendChild(btn);
+            });
+
+            renderColorSwatches("hairColorPicker", HAIR_COLORS, draftAvatar.hairColor, col => { draftAvatar.hairColor = col; renderStudioControls(); rebuildPreviewAvatar(); });
+
+            const osEl = document.getElementById("outfitStylePicker");
+            osEl.innerHTML = "";
+            OUTFIT_STYLES.forEach(o => {
+                const active = draftAvatar.outfitStyle === o.id;
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = `px-2.5 py-2 rounded-xl text-xs font-semibold border transition-colors ${active ? "bg-indigo-600 border-indigo-400 text-white" : "bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800"}`;
+                btn.textContent = o.label;
+                btn.addEventListener("click", () => { draftAvatar.outfitStyle = o.id; renderStudioControls(); rebuildPreviewAvatar(); });
+                osEl.appendChild(btn);
+            });
+
+            renderColorSwatches("topColorPicker", TOP_COLORS, draftAvatar.topColor, col => { draftAvatar.topColor = col; renderStudioControls(); rebuildPreviewAvatar(); });
+            renderColorSwatches("pantsColorPicker", PANTS_COLORS, draftAvatar.pantsColor, col => { draftAvatar.pantsColor = col; renderStudioControls(); rebuildPreviewAvatar(); });
+
+            const accEl = document.getElementById("accessoryPicker");
+            accEl.innerHTML = "";
+            ACCESSORIES.forEach(a => {
+                const active = draftAvatar.accessory === a.id;
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = `px-2 py-2 rounded-xl text-[11px] font-semibold border transition-colors ${active ? "bg-indigo-600 border-indigo-400 text-white" : "bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800"}`;
+                btn.textContent = a.label;
+                btn.addEventListener("click", () => { draftAvatar.accessory = a.id; renderStudioControls(); rebuildPreviewAvatar(); });
+                accEl.appendChild(btn);
+            });
+        }
+
+        function renderColorSwatches(containerId, colors, currentHex, onSelect) {
+            const el = document.getElementById(containerId);
+            if (!el) return;
+            el.innerHTML = "";
+            colors.forEach(col => {
+                const active = currentHex === col;
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = `swatch-btn w-7 h-7 rounded-full border-2 ${active ? "border-white scale-110 ring-2 ring-indigo-500" : "border-slate-700"}`;
+                btn.style.backgroundColor = col;
+                btn.addEventListener("click", () => onSelect(col));
+                el.appendChild(btn);
+            });
+        }
+
+        function openAvatarStudio() {
+            activeModal = "studio";
+            draftAvatar = {
+                name: localPlayer.name === "Invité" ? "" : localPlayer.name,
+                role: localPlayer.role,
+                status: localPlayer.status,
+                bodyType: localPlayer.bodyType,
+                skinTone: localPlayer.skinTone,
+                hairStyle: localPlayer.hairStyle,
+                hairColor: localPlayer.hairColor,
+                outfitStyle: localPlayer.outfitStyle,
+                topColor: localPlayer.topColor,
+                pantsColor: localPlayer.pantsColor,
+                accessory: localPlayer.accessory
+            };
+            document.getElementById("btnCloseStudio").classList.toggle("hidden", !localPlayer.joined);
+            document.getElementById("btnSaveAvatarText").textContent = localPlayer.joined ? "Appliquer les changements" : "Entrer dans le bureau 3D";
+            document.getElementById("avatarStudioModal").classList.remove("hidden");
+            renderStudioControls();
+            requestAnimationFrame(() => initPreviewRenderer());
+        }
+
+        function closeAvatarStudio() {
+            if (!localPlayer.joined) return;
+            activeModal = null;
+            document.getElementById("avatarStudioModal").classList.add("hidden");
+        }
+
+        function randomizeDraftAvatar() {
+            const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+            draftAvatar.bodyType = pick(BODY_TYPES).id;
+            draftAvatar.skinTone = pick(SKIN_TONES).id;
+            draftAvatar.hairStyle = pick(HAIR_STYLES).id;
+            draftAvatar.hairColor = pick(HAIR_COLORS);
+            draftAvatar.outfitStyle = pick(OUTFIT_STYLES).id;
+            draftAvatar.topColor = pick(TOP_COLORS);
+            draftAvatar.pantsColor = pick(PANTS_COLORS);
+            draftAvatar.accessory = pick(ACCESSORIES).id;
+            renderStudioControls();
+            rebuildPreviewAvatar();
+        }
+
+        async function applyStudioAndEnter() {
+            const wasJoined = localPlayer.joined;
+            draftAvatar.name = document.getElementById("inputPseudo").value.trim() || "Collègue";
+            draftAvatar.role = document.getElementById("inputRole").value.trim() || "Collaborateur";
+            draftAvatar.status = document.getElementById("inputStatus").value;
+
+            Object.assign(localPlayer, draftAvatar);
+            localPlayer.joined = true;
+            saveAvatarConfig(draftAvatar);
+
+            if (localAvatarGroup) scene.remove(localAvatarGroup);
+            localAvatarGroup = buildArticulatedAvatar(localPlayer, true);
+            localAvatarGroup.position.set(localPlayer.x, localPlayer.y, localPlayer.z);
+            scene.add(localAvatarGroup);
+
+            document.getElementById("hudStatusSelect").value = localPlayer.status;
+            document.getElementById("avatarStudioModal").classList.add("hidden");
+            document.getElementById("hudLayer").classList.remove("hidden");
+            activeModal = null;
+
+            renderColleaguesList();
+            await syncLocalPlayer(true);
+
+            if (!wasJoined) {
+                sendChatMessage(`${localPlayer.name} (${localPlayer.role}) a rejoint le bureau 3D.`, true);
+                showToast(`Bienvenue ${localPlayer.name} ! Découvrez l'Auditorium sur la droite.`);
+            } else {
+                spawnAvatarParticles(new THREE.Vector3(localPlayer.x, localPlayer.y, localPlayer.z), localPlayer.topColor);
+                showToast("✨ Avatar mis à jour et synchronisé !");
+            }
+        }
+
+        // =========================================================================
+        // 6. CONSTRUCTION DE LA SCÈNE 3D (BUREAU + SALLE AUDITORIUM + SIÈGES)
+        // =========================================================================
+        function initThreeScene() {
+            const container = document.getElementById("threeContainer");
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color("#0f172a");
+            scene.fog = new THREE.FogExp2("#0f172a", 0.011);
+
+            camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 140);
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            clock = new THREE.Clock();
+            raycaster = new THREE.Raycaster();
+
+            const hemiLight = new THREE.HemisphereLight("#f8fafc", "#1e293b", 0.9);
+            hemiLight.position.set(0, 24, 0);
+            scene.add(hemiLight);
+
+            const dirLight = new THREE.DirectionalLight("#ffffff", 0.85);
+            dirLight.position.set(14, 28, 16);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 2048;
+            dirLight.shadow.mapSize.height = 2048;
+            const d = 32;
+            dirLight.shadow.camera.left = -d;
+            dirLight.shadow.camera.right = d;
+            dirLight.shadow.camera.top = d;
+            dirLight.shadow.camera.bottom = -d;
+            scene.add(dirLight);
+
+            buildOfficeArchitecture();
+            buildWorkZone();
+            buildMeetingZone();
+            buildCoffeeZone();
+            buildAIZone();
+            buildAuditoriumZone();
+            buildPlants();
+
+            clickMarker = new THREE.Mesh(
+                new THREE.RingGeometry(0.25, 0.42, 24),
+                new THREE.MeshBasicMaterial({ color: "#818cf8", side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+            );
+            clickMarker.rotation.x = -Math.PI / 2;
+            clickMarker.position.y = 0.04;
+            clickMarker.visible = false;
+            scene.add(clickMarker);
+
+            window.addEventListener("resize", () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                if (activeModal === "studio" && previewRenderer) {
+                    const pc = document.getElementById("previewContainer");
+                    if (pc && pc.clientWidth > 0 && pc.clientHeight > 0) {
+                        previewCamera.aspect = pc.clientWidth / pc.clientHeight;
+                        previewCamera.updateProjectionMatrix();
+                        previewRenderer.setSize(pc.clientWidth, pc.clientHeight);
+                    }
+                }
+            });
+        }
+
+        function addBoxCollider(cx, cz, w, d) {
+            colliders.push({ minX: cx - w / 2 - 0.42, maxX: cx + w / 2 + 0.42, minZ: cz - d / 2 - 0.42, maxZ: cz + d / 2 + 0.42 });
+        }
+
+        function registerSeat(id, x, y, z, rotY, zone, isAuditorium, mesh) {
+            const seat = { id, x, y, z, rotY, zone, isAuditorium, mesh };
+            SEATS.push(seat);
+            interactables.push({
+                id: `seat_${id}`,
+                isSeat: true,
+                seat,
+                label: "S'asseoir",
+                pos: new THREE.Vector3(x, y + 0.6, z),
+                radius: 2.3,
+                meshForHighlight: mesh,
+                action: () => trySitOnSeat(seat)
+            });
+        }
+
+        function createFloorTexture() {
+            const c = document.createElement("canvas");
+            c.width = 512; c.height = 512;
+            const ctx = c.getContext("2d");
+            ctx.fillStyle = "#e2e8f0";
+            ctx.fillRect(0, 0, 512, 512);
+            ctx.strokeStyle = "#cbd5e1";
+            ctx.lineWidth = 2;
+            for (let i = 0; i <= 512; i += 64) {
+                ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(13, 7);
+            return tex;
+        }
+
+        function buildOfficeArchitecture() {
+            // Sol global agrandi (de x = -18 à x = +34, largeur 52, profondeur 28)
+            floorMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(52, 28),
+                new THREE.MeshStandardMaterial({ map: createFloorTexture(), roughness: 0.7, metalness: 0.05 })
+            );
+            floorMesh.rotation.x = -Math.PI / 2;
+            floorMesh.position.set(8, 0, 0);
+            floorMesh.receiveShadow = true;
+            scene.add(floorMesh);
+
+            // Tapis des 4 zones du bureau
+            const zoneMats = [
+                { x: -9.5, z: -7.2, w: 14.5, d: 11, color: "#dbeafe" },
+                { x: 8, z: -7.2, w: 14, d: 11, color: "#e0e7ff" },
+                { x: -10, z: 7.5, w: 13, d: 9.5, color: "#fef3c7" },
+                { x: 8.5, z: 7.5, w: 13, d: 9.5, color: "#cffafe" }
+            ];
+            zoneMats.forEach(zm => {
+                const rug = new THREE.Mesh(
+                    new THREE.PlaneGeometry(zm.w, zm.d),
+                    new THREE.MeshStandardMaterial({ color: zm.color, roughness: 0.9 })
+                );
+                rug.rotation.x = -Math.PI / 2;
+                rug.position.set(zm.x, 0.015, zm.z);
+                rug.receiveShadow = true;
+                scene.add(rug);
+            });
+
+            const wallMat = new THREE.MeshStandardMaterial({ color: "#f1f5f9", roughness: 0.5 });
+            const darkWallMat = new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.7 });
+            const glassMat = new THREE.MeshStandardMaterial({ color: "#93c5fd", transparent: true, opacity: 0.22, roughness: 0.1 });
+
+            // Mur Nord (Bureau + Auditorium)
+            const northWallOffice = new THREE.Mesh(new THREE.BoxGeometry(34.5, 4.6, 0.4), wallMat);
+            northWallOffice.position.set(-0.75, 2.3, -14);
+            scene.add(northWallOffice);
+
+            const northWallAud = new THREE.Mesh(new THREE.BoxGeometry(17.5, 6.2, 0.4), darkWallMat);
+            northWallAud.position.set(25.25, 3.1, -14);
+            scene.add(northWallAud);
+            addBoxCollider(8, -14, 52, 0.6);
+
+            // Mur Sud
+            const southWall = new THREE.Mesh(new THREE.BoxGeometry(52, 3.8, 0.3), glassMat);
+            southWall.position.set(8, 1.9, 14);
+            scene.add(southWall);
+            addBoxCollider(8, 14, 52, 0.5);
+
+            // Mur Ouest
+            const westWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.8, 28), glassMat);
+            westWall.position.set(-18, 1.9, 0);
+            scene.add(westWall);
+            addBoxCollider(-18, 0, 0.5, 28);
+
+            // Mur Est (Auditorium acoustique)
+            const eastWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 6.2, 28), darkWallMat);
+            eastWall.position.set(34, 3.1, 0);
+            scene.add(eastWall);
+            addBoxCollider(34, 0, 0.6, 28);
+
+            // Cloison vitrée entre Travail & Réunion
+            const divGlass = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.6, 8), glassMat);
+            divGlass.position.set(0, 1.8, -10);
+            scene.add(divGlass);
+            addBoxCollider(0, -10, 0.4, 8);
+
+            // Cloison acoustique entre Bureau et Auditorium avec large passage central (z = -3.5 à +3.5)
+            const audWallNorth = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5.2, 10.5), darkWallMat);
+            audWallNorth.position.set(16.5, 2.6, -8.75);
+            scene.add(audWallNorth);
+            addBoxCollider(16.5, -8.75, 0.5, 10.5);
+
+            const audWallSouth = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5.2, 10.5), darkWallMat);
+            audWallSouth.position.set(16.5, 2.6, 8.75);
+            scene.add(audWallSouth);
+            addBoxCollider(16.5, 8.75, 0.5, 10.5);
+        }
+
+        function buildWorkZone() {
+            const deskPositions = [
+                { x: -13, z: -10 }, { x: -6, z: -10 },
+                { x: -13, z: -4.5 }, { x: -6, z: -4.5 }
+            ];
+            const woodMat = new THREE.MeshStandardMaterial({ color: "#f8fafc", roughness: 0.4 });
+            const legMat = new THREE.MeshStandardMaterial({ color: "#334155", metalness: 0.4 });
+            const screenMat = new THREE.MeshStandardMaterial({ color: "#0f172a", emissive: "#38bdf8", emissiveIntensity: 0.45 });
+            const chairMat = new THREE.MeshStandardMaterial({ color: "#475569", roughness: 0.6 });
+
+            deskPositions.forEach((pos, idx) => {
+                const group = new THREE.Group();
+                group.position.set(pos.x, 0, pos.z);
+
+                const top = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.14, 1.5), woodMat.clone());
+                top.position.y = 1.05; top.castShadow = true; top.receiveShadow = true;
+                group.add(top);
+
+                [[-1.4, -0.6], [1.4, -0.6], [-1.4, 0.6], [1.4, 0.6]].forEach(([lx, lz]) => {
+                    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.05, 0.1), legMat);
+                    leg.position.set(lx, 0.525, lz); leg.castShadow = true;
+                    group.add(leg);
+                });
+
+                const monitor = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 0.08), screenMat);
+                monitor.position.set(0, 1.52, -0.35); monitor.castShadow = true;
+                group.add(monitor);
+
+                // Chaise de bureau assisable (face au bureau, rotY = Math.PI)
+                const seatMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.14, 16), chairMat.clone());
+                seatMesh.position.set(0, 0.56, 1.15); seatMesh.castShadow = true;
+                group.add(seatMesh);
+
+                const backMesh = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.65, 0.1), chairMat);
+                backMesh.position.set(0, 0.92, 1.55); backMesh.castShadow = true;
+                group.add(backMesh);
+
+                scene.add(group);
+                addBoxCollider(pos.x, pos.z, 3.2, 1.5);
+
+                registerSeat(`desk_${idx}`, pos.x, 0, pos.z + 1.15, Math.PI, "Espace de travail", false, seatMesh);
+            });
+        }
+
+        function buildMeetingZone() {
+            const tableTop = new THREE.Mesh(
+                new THREE.BoxGeometry(6.8, 0.18, 3.0),
+                new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.3, metalness: 0.2 })
+            );
+            tableTop.position.set(8, 1.05, -6.5);
+            tableTop.castShadow = true; tableTop.receiveShadow = true;
+            scene.add(tableTop);
+
+            const tableBase = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.0, 1.4), new THREE.MeshStandardMaterial({ color: "#334155" }));
+            tableBase.position.set(8, 0.5, -6.5); tableBase.castShadow = true;
+            scene.add(tableBase);
+            addBoxCollider(8, -6.5, 6.8, 3.0);
+
+            const chairMat = new THREE.MeshStandardMaterial({ color: "#4f46e5", roughness: 0.6 });
+            let seatIdx = 0;
+            for (let i = -2.25; i <= 2.25; i += 1.5) {
+                // Rangée Nord (face au Sud, rotY = 0)
+                const cNorth = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.56, 14), chairMat.clone());
+                cNorth.position.set(8 + i, 0.28, -8.6); cNorth.castShadow = true;
+                scene.add(cNorth);
+                registerSeat(`meet_n_${seatIdx}`, 8 + i, 0, -8.6, 0, "Salle de réunion", false, cNorth);
+
+                // Rangée Sud (face au Nord, rotY = Math.PI)
+                const cSouth = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.56, 14), chairMat.clone());
+                cSouth.position.set(8 + i, 0.28, -4.4); cSouth.castShadow = true;
+                scene.add(cSouth);
+                registerSeat(`meet_s_${seatIdx}`, 8 + i, 0, -4.4, Math.PI, "Salle de réunion", false, cSouth);
+                seatIdx++;
+            }
+
+            // Tableau Blanc 3D
+            whiteboardCanvas = document.createElement("canvas");
+            whiteboardCanvas.width = 1024; whiteboardCanvas.height = 512;
+            whiteboardCtx = whiteboardCanvas.getContext("2d");
+            whiteboardTexture = new THREE.CanvasTexture(whiteboardCanvas);
+
+            const boardFrame = new THREE.Mesh(
+                new THREE.BoxGeometry(7.4, 3.5, 0.16),
+                new THREE.MeshStandardMaterial({ color: "#334155", metalness: 0.4 })
+            );
+            boardFrame.position.set(8, 2.4, -13.72);
+            scene.add(boardFrame);
+
+            const boardSurface = new THREE.Mesh(
+                new THREE.PlaneGeometry(7.1, 3.2),
+                new THREE.MeshStandardMaterial({ map: whiteboardTexture, roughness: 0.3 })
+            );
+            boardSurface.position.set(8, 2.4, -13.62);
+            scene.add(boardSurface);
+
+            redrawWhiteboardTexture();
+
+            interactables.push({
+                id: "whiteboard",
+                label: "Ouvrir le Tableau Blanc 3D 📋",
+                pos: new THREE.Vector3(8, 2.2, -13.2),
+                radius: 5.2,
+                meshForHighlight: boardSurface,
+                action: () => openWhiteboardModal()
+            });
+        }
+
+        function redrawWhiteboardTexture() {
+            if (!whiteboardCtx) return;
+            const ctx = whiteboardCtx;
+            const W = whiteboardCanvas.width, H = whiteboardCanvas.height;
+
+            ctx.fillStyle = "#f8fafc";
+            ctx.fillRect(0, 0, W, H);
+            ctx.strokeStyle = "#e2e8f0";
+            ctx.lineWidth = 1;
+            for (let x = 0; x < W; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+            for (let y = 0; y < H; y += 32) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+            ctx.fillStyle = "#1e293b";
+            ctx.font = "bold 28px Inter, sans-serif";
+            ctx.fillText("TABLEAU BLANC COLLABORATIF", 30, 46);
+            ctx.fillStyle = "#64748b";
+            ctx.font = "18px Inter, sans-serif";
+            ctx.fillText(`${whiteboardNotes.length} post-it(s) actif(s) — Touche E ou clic pour éditer`, 30, 74);
+
+            const cols = 4, padX = 28, padY = 95, cardW = 225, cardH = 175, gap = 18;
+            whiteboardNotes.slice(0, 8).forEach((note, idx) => {
+                const col = idx % cols, row = Math.floor(idx / cols);
+                const x = padX + col * (cardW + gap), y = padY + row * (cardH + gap);
+
+                ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
+                ctx.fillRect(x + 5, y + 6, cardW, cardH);
+                ctx.fillStyle = note.color || "#fef08a";
+                ctx.fillRect(x, y, cardW, cardH);
+
+                ctx.fillStyle = "#0f172a";
+                ctx.font = "bold 17px Inter, sans-serif";
+                const words = String(note.text || "").split(" ");
+                let line = "", ly = y + 32;
+                for (const w of words) {
+                    const test = line + w + " ";
+                    if (ctx.measureText(test).width > cardW - 24 && line !== "") {
+                        ctx.fillText(line, x + 12, ly);
+                        line = w + " "; ly += 22;
+                        if (ly > y + cardH - 35) break;
+                    } else { line = test; }
+                }
+                if (ly <= y + cardH - 35) ctx.fillText(line, x + 12, ly);
+
+                ctx.fillStyle = "rgba(15, 23, 42, 0.65)";
+                ctx.font = "italic 14px Inter, sans-serif";
+                ctx.fillText(`— ${note.author || "Anonyme"}`, x + 12, y + cardH - 14);
+            });
+
+            if (whiteboardTexture) whiteboardTexture.needsUpdate = true;
+        }
+
+        function buildCoffeeZone() {
+            const counter = new THREE.Mesh(
+                new THREE.BoxGeometry(5.5, 1.15, 1.4),
+                new THREE.MeshStandardMaterial({ color: "#78350f", roughness: 0.6 })
+            );
+            counter.position.set(-11, 0.575, 11.2);
+            counter.castShadow = true; counter.receiveShadow = true;
+            scene.add(counter);
+            addBoxCollider(-11, 11.2, 5.5, 1.4);
+
+            const machineBody = new THREE.Mesh(
+                new THREE.BoxGeometry(1.1, 0.9, 0.8),
+                new THREE.MeshStandardMaterial({ color: "#1e293b", metalness: 0.6, roughness: 0.3 })
+            );
+            machineBody.position.set(-11, 1.6, 11.2); machineBody.castShadow = true;
+            scene.add(machineBody);
+
+            const coffeeGlow = new THREE.Mesh(
+                new THREE.BoxGeometry(0.6, 0.12, 0.1),
+                new THREE.MeshStandardMaterial({ color: "#f59e0b", emissive: "#f59e0b", emissiveIntensity: 1 })
+            );
+            coffeeGlow.position.set(-11, 1.85, 10.78);
+            scene.add(coffeeGlow);
+
+            const table = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 0.6, 20), new THREE.MeshStandardMaterial({ color: "#d97706" }));
+            table.position.set(-10, 0.3, 6.2); table.castShadow = true;
+            scene.add(table);
+            addBoxCollider(-10, 6.2, 2.0, 2.0);
+
+            // 2 Fauteuils assisables face à la table basse
+            const chairL = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.55, 1.15), new THREE.MeshStandardMaterial({ color: "#b45309", roughness: 0.8 }));
+            chairL.position.set(-12.2, 0.275, 6.2); chairL.castShadow = true;
+            scene.add(chairL);
+            registerSeat("coffee_l", -12.2, 0, 6.2, Math.PI / 2, "Coin Café", false, chairL);
+
+            const chairR = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.55, 1.15), new THREE.MeshStandardMaterial({ color: "#b45309", roughness: 0.8 }));
+            chairR.position.set(-7.8, 0.275, 6.2); chairR.castShadow = true;
+            scene.add(chairR);
+            registerSeat("coffee_r", -7.8, 0, 6.2, -Math.PI / 2, "Coin Café", false, chairR);
+
+            interactables.push({
+                id: "coffee_machine",
+                label: "Prendre un espresso ☕ (+Vitesse)",
+                pos: new THREE.Vector3(-11, 1.5, 10.8),
+                radius: 3.6,
+                meshForHighlight: machineBody,
+                action: () => takeCoffee()
+            });
+        }
+
+        function buildAIZone() {
+            const x = 8.5, z = 7.5;
+            const base = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.5, 1.9, 0.9, 24),
+                new THREE.MeshStandardMaterial({ color: "#0f172a", metalness: 0.6, roughness: 0.2 })
+            );
+            base.position.set(x, 0.45, z); base.castShadow = true;
+            scene.add(base);
+            addBoxCollider(x, z, 3.2, 3.2);
+
+            const glowRing = new THREE.Mesh(
+                new THREE.RingGeometry(1.9, 2.25, 32),
+                new THREE.MeshBasicMaterial({ color: "#38bdf8", side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
+            );
+            glowRing.rotation.x = -Math.PI / 2;
+            glowRing.position.set(x, 0.03, z);
+            scene.add(glowRing);
+
+            aiCoreGroup = new THREE.Group();
+            aiCoreGroup.position.set(x, 2.35, z);
+
+            aiCoreGroup.add(new THREE.Mesh(
+                new THREE.IcosahedronGeometry(0.68, 1),
+                new THREE.MeshStandardMaterial({ color: "#6366f1", emissive: "#4f46e5", emissiveIntensity: 0.9, wireframe: true })
+            ));
+            aiCoreGroup.add(new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.4, 0),
+                new THREE.MeshStandardMaterial({ color: "#38bdf8", emissive: "#38bdf8", emissiveIntensity: 1.2 })
+            ));
+
+            aiRing1 = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.035, 12, 40), new THREE.MeshBasicMaterial({ color: "#818cf8" }));
+            aiRing2 = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.025, 12, 40), new THREE.MeshBasicMaterial({ color: "#38bdf8" }));
+            aiRing2.rotation.x = Math.PI / 2;
+            aiCoreGroup.add(aiRing1, aiRing2);
+            scene.add(aiCoreGroup);
+
+            const aiLight = new THREE.PointLight("#6366f1", 1.5, 10);
+            aiLight.position.set(x, 2.5, z);
+            scene.add(aiLight);
+
+            interactables.push({
+                id: "ai_kiosk",
+                label: "Parler à l'Assistant IA Gemini ✨",
+                pos: new THREE.Vector3(x, 2.0, z),
+                radius: 4.5,
+                meshForHighlight: base,
+                action: () => openAIModal()
+            });
+        }
+
+        // ==================== NOUVELLE ZONE 5 : SALLE AUDITORIUM ====================
+        function buildAuditoriumZone() {
+            const centerX = 25.25;
+
+            // Moquette sombre élégante
+            const carpet = new THREE.Mesh(
+                new THREE.PlaneGeometry(16.8, 27.2),
+                new THREE.MeshStandardMaterial({ color: "#172554", roughness: 0.95 })
+            );
+            carpet.rotation.x = -Math.PI / 2;
+            carpet.position.set(centerX, 0.02, 0);
+            carpet.receiveShadow = true;
+            scene.add(carpet);
+
+            // Bandes lumineuses subtiles au sol et sur le mur Est
+            const ledMat = new THREE.MeshBasicMaterial({ color: "#38bdf8" });
+            const stripL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 16), ledMat);
+            stripL.position.set(18.2, 0.03, 1.5);
+            const stripR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 16), ledMat);
+            stripR.position.set(32.3, 0.03, 1.5);
+            scene.add(stripL, stripR);
+
+            // Panneaux acoustiques mur Est
+            const panelMat = new THREE.MeshStandardMaterial({ color: "#0f172a", roughness: 0.8 });
+            for (let z = -9; z <= 9; z += 4.5) {
+                const pan = new THREE.Mesh(new THREE.BoxGeometry(0.18, 4.0, 3.2), panelMat);
+                pan.position.set(33.7, 2.8, z);
+                scene.add(pan);
+            }
+
+            // Éclairage de scène
+            const stageLight = new THREE.PointLight("#818cf8", 1.4, 18);
+            stageLight.position.set(centerX, 5.5, -8.5);
+            scene.add(stageLight);
+
+            // Scène surélevée
+            const stage = new THREE.Mesh(
+                new THREE.BoxGeometry(12.5, 0.45, 4.6),
+                new THREE.MeshStandardMaterial({ color: "#0f172a", roughness: 0.4, metalness: 0.2 })
+            );
+            stage.position.set(centerX, 0.225, -10.8);
+            stage.receiveShadow = true; stage.castShadow = true;
+            scene.add(stage);
+
+            const stageTrim = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.08, 0.08), ledMat);
+            stageTrim.position.set(centerX, 0.44, -8.5);
+            scene.add(stageTrim);
+
+            // Pupitre de présentateur (lutrin + micro)
+            const podiumGroup = new THREE.Group();
+            podiumGroup.position.set(22.2, 0.45, -9.4);
+            const podBase = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.15, 0.7), new THREE.MeshStandardMaterial({ color: "#334155", metalness: 0.3 }));
+            podBase.position.y = 0.575; podBase.castShadow = true;
+            const podTop = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 0.8), new THREE.MeshStandardMaterial({ color: "#1e293b" }));
+            podTop.position.y = 1.18; podTop.rotation.x = 0.2;
+            const mic = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.32, 8), new THREE.MeshStandardMaterial({ color: "#94a3b8" }));
+            mic.position.set(0.2, 1.34, -0.1);
+            podiumGroup.add(podBase, podTop, mic);
+            scene.add(podiumGroup);
+            addBoxCollider(22.2, -9.4, 1.1, 0.9);
+
+            // ÉCRAN GÉANT 3D
+            giantScreenCanvas = document.createElement("canvas");
+            giantScreenCanvas.width = 1280;
+            giantScreenCanvas.height = 640;
+            giantScreenCtx = giantScreenCanvas.getContext("2d");
+            giantScreenTexture = new THREE.CanvasTexture(giantScreenCanvas);
+
+            const screenFrame = new THREE.Mesh(
+                new THREE.BoxGeometry(12.2, 5.6, 0.22),
+                new THREE.MeshStandardMaterial({ color: "#020617", metalness: 0.5, roughness: 0.2 })
+            );
+            screenFrame.position.set(centerX, 3.35, -13.65);
+            scene.add(screenFrame);
+
+            const screenSurface = new THREE.Mesh(
+                new THREE.PlaneGeometry(11.7, 5.15),
+                new THREE.MeshBasicMaterial({ map: giantScreenTexture })
+            );
+            screenSurface.position.set(centerX, 3.35, -13.52);
+            scene.add(screenSurface);
+
+            redrawGiantScreenTexture();
+
+            // Interactions Pupitre & Écran Géant
+            interactables.push({
+                id: "auditorium_podium",
+                label: "Contrôler l'Écran Géant 🎬",
+                pos: new THREE.Vector3(22.2, 1.4, -9.4),
+                radius: 4.0,
+                meshForHighlight: podBase,
+                action: () => openScreenModal()
+            });
+            interactables.push({
+                id: "auditorium_screen",
+                label: "Contrôler l'Écran Géant 🎬",
+                pos: new THREE.Vector3(centerX, 3.0, -12.8),
+                radius: 6.5,
+                meshForHighlight: screenSurface,
+                action: () => openScreenModal()
+            });
+
+            // 3 RANGÉES DE 5 SIÈGES D'AUDITORIUM (15 SIÈGES EN GRADINS)
+            const rows = [
+                { z: -3.2, riserY: 0 },
+                { z: 0.8, riserY: 0.26 },
+                { z: 4.8, riserY: 0.52 }
+            ];
+            const seatXs = [20.25, 22.75, 25.25, 27.75, 30.25];
+            const fabricMat = new THREE.MeshStandardMaterial({ color: "#4338ca", roughness: 0.75 });
+            const armMat = new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.5 });
+
+            rows.forEach((row, rIdx) => {
+                if (row.riserY > 0) {
+                    const riser = new THREE.Mesh(
+                        new THREE.BoxGeometry(13.2, row.riserY, 3.2),
+                        new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.85 })
+                    );
+                    riser.position.set(centerX, row.riserY / 2, row.z);
+                    riser.receiveShadow = true;
+                    scene.add(riser);
+                }
+
+                seatXs.forEach((sx, cIdx) => {
+                    const sGroup = new THREE.Group();
+                    sGroup.position.set(sx, row.riserY, row.z);
+
+                    // Assise (coussin)
+                    const cushion = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.2, 1.05), fabricMat.clone());
+                    cushion.position.y = 0.48; cushion.castShadow = true; cushion.receiveShadow = true;
+                    sGroup.add(cushion);
+
+                    // Pied central
+                    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 0.42, 10), armMat);
+                    stand.position.y = 0.21;
+                    sGroup.add(stand);
+
+                    // Dossier (au sud du siège pour faire face au nord / écran)
+                    const backrest = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.92, 0.18), fabricMat);
+                    backrest.position.set(0, 0.95, 0.45); backrest.castShadow = true;
+                    sGroup.add(backrest);
+
+                    // Accoudoirs
+                    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.95), armMat);
+                    armL.position.set(-0.62, 0.72, 0.05);
+                    const armR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.95), armMat);
+                    armR.position.set(0.62, 0.72, 0.05);
+                    sGroup.add(armL, armR);
+
+                    scene.add(sGroup);
+                    // Enregistrement dans SEATS (rotY = Math.PI -> face à l'écran au Nord)
+                    registerSeat(`aud_r${rIdx}_c${cIdx}`, sx, row.riserY, row.z - 0.05, Math.PI, "Salle Auditorium", true, cushion);
+                });
+            });
+        }
+
+        function redrawGiantScreenTexture() {
+            if (!giantScreenCtx) return;
+            const ctx = giantScreenCtx;
+            const W = giantScreenCanvas.width, H = giantScreenCanvas.height;
+
+            const themes = {
+                indigo: { bg1: "#0f172a", bg2: "#312e81", accent: "#818cf8" },
+                emerald: { bg1: "#022c22", bg2: "#065f46", accent: "#34d399" },
+                cyan: { bg1: "#083344", bg2: "#155e75", accent: "#38bdf8" },
+                amber: { bg1: "#451a03", bg2: "#78350f", accent: "#fbbf24" }
+            };
+            const t = themes[currentSlide.theme] || themes.indigo;
+
+            const grad = ctx.createLinearGradient(0, 0, W, H);
+            grad.addColorStop(0, t.bg1);
+            grad.addColorStop(1, t.bg2);
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, W, H);
+
+            // Barre d'accent supérieure
+            ctx.fillStyle = t.accent;
+            ctx.fillRect(0, 0, W, 12);
+
+            // Badge
+            ctx.fillStyle = "rgba(255,255,255,0.12)";
+            drawRoundRect(ctx, 64, 48, 340, 44, 22);
+            ctx.fill();
+            ctx.fillStyle = t.accent;
+            ctx.font = "bold 20px Inter, sans-serif";
+            ctx.textAlign = "left";
+            ctx.fillText("AUDITORIUM 3D • EN DIRECT", 88, 77);
+
+            // Titre principal
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 54px Inter, sans-serif";
+            ctx.fillText((currentSlide.title || "Présentation").slice(0, 44), 64, 170);
+
+            // Sous-titre
+            if (currentSlide.subtitle) {
+                ctx.fillStyle = "#cbd5e1";
+                ctx.font = "28px Inter, sans-serif";
+                ctx.fillText(currentSlide.subtitle.slice(0, 75), 64, 222);
+            }
+
+            // Points clés
+            const bullets = Array.isArray(currentSlide.bullets) ? currentSlide.bullets : [];
+            let by = 305;
+            bullets.slice(0, 4).forEach(b => {
+                ctx.fillStyle = t.accent;
+                ctx.beginPath();
+                ctx.arc(80, by - 10, 9, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = "#f8fafc";
+                ctx.font = "30px Inter, sans-serif";
+                ctx.fillText(String(b).slice(0, 68), 108, by);
+                by += 74;
+            });
+
+            if (giantScreenTexture) giantScreenTexture.needsUpdate = true;
+        }
+
+        function buildPlants() {
+            const spots = [[-16.5, -12.5], [15, -12.5], [-16.5, 12.5], [15, 12.5], [18.2, -12.5], [32.2, -12.5]];
+            const potMat = new THREE.MeshStandardMaterial({ color: "#94a3b8", roughness: 0.6 });
+            const leafMat = new THREE.MeshStandardMaterial({ color: "#10b981", roughness: 0.7 });
+            spots.forEach(([px, pz]) => {
+                const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.35, 0.7, 12), potMat);
+                pot.position.set(px, 0.35, pz); pot.castShadow = true;
+                scene.add(pot);
+                const foliage = new THREE.Mesh(new THREE.DodecahedronGeometry(0.65, 0), leafMat);
+                foliage.position.set(px, 1.15, pz); foliage.castShadow = true;
+                scene.add(foliage);
+            });
+        }
+
+        // =========================================================================
+        // 7. MÉCANIQUE S'ASSEOIR / SE LEVER
+        // =========================================================================
+        function isSeatOccupiedByOther(seatId) {
+            for (const rp of remotePlayers.values()) {
+                if (rp.data && rp.data.sittingSeatId === seatId) return true;
+            }
+            return false;
+        }
+
+        function trySitOnSeat(seat) {
+            if (!seat) return;
+            if (localPlayer.sittingSeatId === seat.id) {
+                standUp();
+                return;
+            }
+            if (isSeatOccupiedByOther(seat.id)) {
+                showToast("Ce siège est déjà occupé par un collègue !");
+                return;
+            }
+
+            localPlayer.sittingSeatId = seat.id;
+            jumpState.y = 0;
+            jumpState.vy = 0;
+            jumpState.isGrounded = true;
+            localPlayer.x = seat.x;
+            localPlayer.y = seat.y;
+            localPlayer.z = seat.z;
+            localPlayer.rotY = seat.rotY;
+            localPlayer.targetMove = null;
+            clickMarker.visible = false;
+
+            if (seat.isAuditorium) {
+                document.getElementById("audienceActions").classList.remove("hidden");
+                showToast("Assis dans l'Auditorium ! Appuyez sur Espace ou bougez pour vous lever.");
+            } else {
+                document.getElementById("audienceActions").classList.add("hidden");
+                showToast(`Assis (${seat.zone}). Appuyez sur Espace ou bougez pour vous lever.`);
+            }
+            syncLocalPlayer(true);
+        }
+
+        function standUp() {
+            if (!localPlayer.sittingSeatId) return;
+            const seat = SEATS.find(s => s.id === localPlayer.sittingSeatId);
+            localPlayer.sittingSeatId = null;
+            jumpState.y = 0;
+            jumpState.vy = 0;
+            jumpState.isGrounded = true;
+            localPlayer.y = 0;
+            // Léger dégagement devant le siège pour ne pas rester coincé
+            if (seat) {
+                const fwdX = Math.sin(seat.rotY) * 0.75;
+                const fwdZ = Math.cos(seat.rotY) * 0.75;
+                if (!checkCollision(seat.x + fwdX, seat.z + fwdZ)) {
+                    localPlayer.x = seat.x + fwdX;
+                    localPlayer.z = seat.z + fwdZ;
+                }
+            }
+            document.getElementById("audienceActions").classList.add("hidden");
+            syncLocalPlayer(true);
+        }
+
+        // =========================================================================
+        // 8. BOUCLE D'ANIMATION PRINCIPALE
+        // =========================================================================
+        function checkCollision(nx, nz) {
+            for (const c of colliders) {
+                if (nx > c.minX && nx < c.maxX && nz > c.minZ && nz < c.maxZ) return true;
+            }
+            return false;
+        }
+
+        function detectZone(x, z) {
+            if (x > 16.5) return { name: "Salle Auditorium", icon: "🎬" };
+            if (x < 0 && z < -1) return { name: "Espace de travail", icon: "💻" };
+            if (x >= 0 && z < -1) return { name: "Salle de réunion", icon: "🤝" };
+            if (x < -2 && z >= 2) return { name: "Coin Café", icon: "☕" };
+            if (x >= 2 && z >= 2) return { name: "Zone IA Gemini", icon: "✨" };
+            return { name: "Hall central", icon: "🏢" };
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(0.05, clock.getDelta());
+            const elapsed = clock.getElapsedTime();
+            const now = Date.now();
+
+            if (aiCoreGroup) {
+                aiCoreGroup.position.y = 2.35 + Math.sin(elapsed * 2.2) * 0.14;
+                aiCoreGroup.rotation.y += dt * 0.8;
+                aiRing1.rotation.x += dt * 1.1;
+                aiRing2.rotation.y -= dt * 1.3;
+            }
+
+            // Particules 3D
+            for (let i = activeParticles.length - 1; i >= 0; i--) {
+                const p = activeParticles[i];
+                p.life -= dt * 1.3;
+                p.mesh.position.x += p.vx * dt;
+                p.mesh.position.y += p.vy * dt;
+                p.mesh.position.z += p.vz * dt;
+                p.vy -= 5.5 * dt;
+                p.mesh.material.opacity = Math.max(0, p.life);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    activeParticles.splice(i, 1);
+                }
+            }
+
+            if (localPlayer.joined && localAvatarGroup) {
+                if (localPlayer.coffeeBoostUntil > 0 && now > localPlayer.coffeeBoostUntil) {
+                    localPlayer.coffeeBoostUntil = 0;
+                    localPlayer.hasCoffee = false;
+                    document.getElementById("coffeeBoostBadge").classList.add("hidden");
+                    document.getElementById("coffeeBoostBadge").classList.remove("flex");
+                    updateAvatarLabel(localAvatarGroup, localPlayer);
+                    syncLocalPlayer(true);
+                }
+
+                const isTyping = document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA");
+                let moveForward = 0, moveRight = 0;
+                if (!activeModal && !isTyping) {
+                    if (keys.forward) moveForward += 1;
+                    if (keys.backward) moveForward -= 1;
+                    if (keys.right) moveRight += 1;
+                    if (keys.left) moveRight -= 1;
+                }
+
+                // Se lever automatiquement si on appuie sur une touche de déplacement
+                if ((moveForward !== 0 || moveRight !== 0) && localPlayer.sittingSeatId) {
+                    standUp();
+                }
+
+                let isMoving = false;
+                const moveDir = new THREE.Vector3();
+
+                if (!localPlayer.sittingSeatId) {
+                    if (moveForward !== 0 || moveRight !== 0) {
+                        localPlayer.targetMove = null;
+                        clickMarker.visible = false;
+                        const forwardVec = new THREE.Vector3(-Math.sin(camOrbit.yaw), 0, -Math.cos(camOrbit.yaw));
+                        const rightVec = new THREE.Vector3(Math.cos(camOrbit.yaw), 0, -Math.sin(camOrbit.yaw));
+                        moveDir.addScaledVector(forwardVec, moveForward).addScaledVector(rightVec, moveRight).normalize();
+                        isMoving = true;
+                    } else if (localPlayer.targetMove && !activeModal) {
+                        const dx = localPlayer.targetMove.x - localPlayer.x;
+                        const dz = localPlayer.targetMove.z - localPlayer.z;
+                        const dist = Math.hypot(dx, dz);
+                        if (dist > 0.25) {
+                            moveDir.set(dx / dist, 0, dz / dist);
+                            isMoving = true;
+                        } else {
+                            localPlayer.targetMove = null;
+                            clickMarker.visible = false;
+                        }
+                    }
+
+                    if (isMoving) {
+                        const baseSpeed = keys.shift ? 8.8 : 5.5;
+                        const speed = localPlayer.coffeeBoostUntil > now ? baseSpeed * 1.45 : baseSpeed;
+                        const nx = localPlayer.x + moveDir.x * speed * dt;
+                        const nz = localPlayer.z + moveDir.z * speed * dt;
+
+                        let moved = false;
+                        if (!checkCollision(nx, localPlayer.z)) { localPlayer.x = nx; moved = true; }
+                        if (!checkCollision(localPlayer.x, nz)) { localPlayer.z = nz; moved = true; }
+                        if (!moved) { localPlayer.targetMove = null; clickMarker.visible = false; }
+
+                        const targetAngle = Math.atan2(moveDir.x, moveDir.z);
+                        let diff = targetAngle - localPlayer.rotY;
+                        while (diff > Math.PI) diff -= Math.PI * 2;
+                        while (diff < -Math.PI) diff += Math.PI * 2;
+                        localPlayer.rotY += diff * Math.min(1, dt * 12);
+
+                        syncLocalPlayer(false);
+                    }
+
+                    // Physique du saut (gravité + atterrissage + sync Firebase)
+                    if (!jumpState.isGrounded) {
+                        jumpState.vy -= GRAVITY * dt;
+                        jumpState.y += jumpState.vy * dt;
+                        if (jumpState.y <= 0) {
+                            jumpState.y = 0;
+                            jumpState.vy = 0;
+                            jumpState.isGrounded = true;
+                            jumpState.landBounce = 1.0;
+                            playLandSound();
+                        }
+                        localPlayer.y = jumpState.y;
+                        syncLocalPlayer(false);
+                    } else {
+                        localPlayer.y = 0;
+                    }
+                }
+
+                // Amorti visuel subtil à l'atterrissage (squash & stretch)
+                if (jumpState.landBounce > 0) {
+                    jumpState.landBounce = Math.max(0, jumpState.landBounce - dt * 6);
+                }
+                const squash = 1 - Math.sin(jumpState.landBounce * Math.PI) * 0.12;
+                localAvatarGroup.scale.set(1 + (1 - squash) * 0.5, squash, 1 + (1 - squash) * 0.5);
+
+                localAvatarGroup.position.set(localPlayer.x, localPlayer.y, localPlayer.z);
+                const bg = localAvatarGroup.getObjectByName("bodyGroup");
+                if (bg) bg.rotation.y = localPlayer.rotY;
+                animateAvatarPose(localAvatarGroup, isMoving, Boolean(localPlayer.sittingSeatId), elapsed, localPlayer.raiseHandUntil, localPlayer.sittingSeatId ? 0 : jumpState.y);
+
+                // Masquage des bulles et émotes expirées
+                ["bubbleSprite", "emoteSprite"].forEach(n => {
+                    const s = localAvatarGroup.getObjectByName(n);
+                    if (s && s.visible && now > (s.userData.until || 0)) s.visible = false;
+                });
+
+                // Détection de la zone courante
+                const zInfo = detectZone(localPlayer.x, localPlayer.z);
+                if (zInfo.name !== localPlayer.zone) {
+                    localPlayer.zone = zInfo.name;
+                    document.getElementById("hudZoneName").textContent = zInfo.name;
+                    document.getElementById("hudZoneIcon").textContent = zInfo.icon;
+                    syncLocalPlayer(true);
+                }
+
+                // Détection de l'objet ou siège interactif le plus proche
+                let closest = null;
+                let minDist = Infinity;
+                for (const item of interactables) {
+                    const dist = Math.hypot(localPlayer.x - item.pos.x, localPlayer.z - item.pos.z);
+                    if (dist < item.radius && dist < minDist) {
+                        minDist = dist;
+                        closest = item;
+                    }
+                }
+                nearbyInteractable = closest;
+
+                const promptEl = document.getElementById("interactPrompt");
+                if (localPlayer.sittingSeatId && !activeModal) {
+                    document.getElementById("interactPromptText").textContent = "Se lever (E ou Espace)";
+                    promptEl.classList.remove("hidden");
+                } else if (nearbyInteractable && !activeModal) {
+                    document.getElementById("interactPromptText").textContent = nearbyInteractable.isSeat ? "S'asseoir (ou clic)" : nearbyInteractable.label;
+                    promptEl.classList.remove("hidden");
+                } else {
+                    promptEl.classList.add("hidden");
+                }
+
+                // Caméra 3e personne
+                const targetX = localPlayer.x + Math.sin(camOrbit.yaw) * Math.cos(camOrbit.pitch) * camOrbit.distance;
+                const targetY = localPlayer.y + 1.6 + Math.sin(camOrbit.pitch) * camOrbit.distance;
+                const targetZ = localPlayer.z + Math.cos(camOrbit.yaw) * Math.cos(camOrbit.pitch) * camOrbit.distance;
+                camera.position.lerp(new THREE.Vector3(targetX, targetY, targetZ), Math.min(1, dt * 10));
+                camera.lookAt(localPlayer.x, localPlayer.y + 1.35, localPlayer.z);
+            } else {
+                camera.position.set(8 + Math.sin(elapsed * 0.14) * 22, 13, Math.cos(elapsed * 0.14) * 20);
+                camera.lookAt(8, 1, 0);
+            }
+
+            // Interpolation des joueurs distants
+            for (const rp of remotePlayers.values()) {
+                const dx = rp.targetX - rp.meshGroup.position.x;
+                const dy = (rp.targetY || 0) - rp.meshGroup.position.y;
+                const dz = rp.targetZ - rp.meshGroup.position.z;
+                const isSittingRemote = Boolean(rp.data.sittingSeatId);
+                const moving = !isSittingRemote && Math.hypot(dx, dz) > 0.05;
+                rp.meshGroup.position.x += dx * Math.min(1, dt * 10);
+                rp.meshGroup.position.y += dy * Math.min(1, dt * 15);
+                rp.meshGroup.position.z += dz * Math.min(1, dt * 10);
+                const bg = rp.meshGroup.getObjectByName("bodyGroup");
+                if (bg) bg.rotation.y = rp.targetRotY;
+                animateAvatarPose(rp.meshGroup, moving, isSittingRemote, elapsed, rp.data.raiseHandUntil || 0, isSittingRemote ? 0 : rp.meshGroup.position.y);
+                ["bubbleSprite", "emoteSprite"].forEach(n => {
+                    const s = rp.meshGroup.getObjectByName(n);
+                    if (s && s.visible && now > (s.userData.until || 0)) s.visible = false;
+                });
+            }
+
+            renderer.render(scene, camera);
+
+            if (activeModal === "studio" && previewRenderer && previewScene && previewCamera) {
+                if (previewAvatarGroup) {
+                    if (!previewOrbit.isDragging) previewOrbit.rotY += dt * 0.45;
+                    previewAvatarGroup.rotation.y = previewOrbit.rotY;
+                }
+                previewRenderer.render(previewScene, previewCamera);
+            }
+        }
+
+        // =========================================================================
+        // 9. INTERACTIONS : CAFÉ, ÉCRAN GÉANT, TABLEAU BLANC, GEMINI IA
+        // =========================================================================
+        function showToast(msg) {
+            const container = document.getElementById("toastContainer");
+            if (!container) return;
+            const el = document.createElement("div");
+            el.className = "glass-strong text-white px-4 py-2 rounded-2xl shadow-xl text-xs font-medium transition-opacity duration-300";
+            el.textContent = msg;
+            container.appendChild(el);
+            setTimeout(() => { el.style.opacity = "0"; setTimeout(() => el.remove(), 300); }, 3200);
+        }
+
+        function takeCoffee() {
+            localPlayer.hasCoffee = true;
+            localPlayer.coffeeBoostUntil = Date.now() + 15000;
+            localPlayer.status = "Pause café";
+            document.getElementById("hudStatusSelect").value = "Pause café";
+            document.getElementById("coffeeBoostBadge").classList.remove("hidden");
+            document.getElementById("coffeeBoostBadge").classList.add("flex");
+            if (localAvatarGroup) updateAvatarLabel(localAvatarGroup, localPlayer);
+            triggerEmote("☕");
+            showToast("☕ Espresso servi ! Boost de vitesse actif pendant 15s.");
+            sendChatMessage(`${localPlayer.name} a pris un café ! ☕`, true);
+            syncLocalPlayer(true);
+            renderColleaguesList();
+        }
+
+        function triggerEmote(emote) {
+            localPlayer.emote = emote;
+            localPlayer.emoteUntil = Date.now() + 3000;
+            if (localAvatarGroup) updateAvatarEmote(localAvatarGroup, emote, localPlayer.emoteUntil);
+            syncLocalPlayer(true);
+        }
+
+        // --- CONTRÔLE ÉCRAN GÉANT AUDITORIUM ---
+        function openScreenModal() {
+            activeModal = "screen";
+            document.getElementById("screenModal").classList.remove("hidden");
+            syncScreenModalInputs();
+        }
+
+        function closeScreenModal() {
+            if (activeModal === "screen") activeModal = null;
+            document.getElementById("screenModal").classList.add("hidden");
+        }
+
+        function syncScreenModalInputs() {
+            document.getElementById("screenTitleInput").value = currentSlide.title || "";
+            document.getElementById("screenSubtitleInput").value = currentSlide.subtitle || "";
+            document.getElementById("screenBulletsInput").value = (currentSlide.bullets || []).join("\n");
+            document.getElementById("screenThemeSelect").value = currentSlide.theme || "indigo";
+            document.getElementById("slideCounterLabel").textContent = `Diapo ${currentSlideIndex + 1} / ${DEMO_SLIDES.length} — ${currentSlide.title}`;
+        }
+
+        async function publishSlide(slideObj) {
+            currentSlide = {
+                title: slideObj.title || "Présentation",
+                subtitle: slideObj.subtitle || "",
+                bullets: Array.isArray(slideObj.bullets) ? slideObj.bullets : [],
+                theme: slideObj.theme || "indigo"
+            };
+            redrawGiantScreenTexture();
+            syncScreenModalInputs();
+
+            if (isFirebaseReady && currentUser) {
+                try {
+                    await setDoc(doc(db, "artifacts", appId, "public", "data", "presentation", "main"), {
+                        ...currentSlide,
+                        updatedAt: Date.now()
+                    });
+                } catch (e) { console.warn(e); }
+            }
+            showToast("🎬 Écran géant mis à jour !");
+        }
+
+        // --- TABLEAU BLANC ---
+        function openWhiteboardModal() {
+            activeModal = "whiteboard";
+            document.getElementById("whiteboardModal").classList.remove("hidden");
+            renderWhiteboardModal();
+        }
+        function closeWhiteboardModal() {
+            if (activeModal === "whiteboard") activeModal = null;
+            document.getElementById("whiteboardModal").classList.add("hidden");
+        }
+
+        async function addWhiteboardNote(customText = null, customAuthor = null, customColor = null) {
+            const input = document.getElementById("noteInput");
+            const text = (customText ?? input.value).trim();
+            if (!text) return;
+            if (!customText) input.value = "";
+
+            const maxOrder = whiteboardNotes.reduce((m, n) => Math.max(m, n.order || 0), 0);
+            const note = {
+                text,
+                author: customAuthor || localPlayer.name,
+                color: customColor || selectedNoteHex,
+                order: maxOrder + 1,
+                createdAt: Date.now()
+            };
+
+            if (isFirebaseReady && currentUser) {
+                try { await addDoc(collection(db, "artifacts", appId, "public", "data", "notes"), note); } catch (e) { console.warn(e); }
+            } else {
+                whiteboardNotes.push({ id: "n_" + Date.now() + Math.random(), ...note });
+                redrawWhiteboardTexture();
+                if (activeModal === "whiteboard") renderWhiteboardModal();
+            }
+        }
+
+        async function moveWhiteboardNote(index, delta) {
+            const targetIdx = index + delta;
+            if (targetIdx < 0 || targetIdx >= whiteboardNotes.length) return;
+            const a = whiteboardNotes[index], b = whiteboardNotes[targetIdx];
+            const orderA = a.order ?? index, orderB = b.order ?? targetIdx;
+
+            if (isFirebaseReady && currentUser) {
+                try {
+                    await updateDoc(doc(db, "artifacts", appId, "public", "data", "notes", a.id), { order: orderB });
+                    await updateDoc(doc(db, "artifacts", appId, "public", "data", "notes", b.id), { order: orderA });
+                } catch (e) { console.warn(e); }
+            } else {
+                a.order = orderB; b.order = orderA;
+                whiteboardNotes.sort((x, y) => (x.order ?? 0) - (y.order ?? 0));
+                redrawWhiteboardTexture(); renderWhiteboardModal();
+            }
+        }
+
+        async function deleteWhiteboardNote(id) {
+            if (isFirebaseReady && currentUser) {
+                try { await deleteDoc(doc(db, "artifacts", appId, "public", "data", "notes", id)); } catch (e) { console.warn(e); }
+            } else {
+                whiteboardNotes = whiteboardNotes.filter(n => n.id !== id);
+                redrawWhiteboardTexture(); renderWhiteboardModal();
+            }
+        }
+
+        function renderWhiteboardModal() {
+            const grid = document.getElementById("whiteboardGrid");
+            if (!grid) return;
+            grid.innerHTML = "";
+            if (whiteboardNotes.length === 0) {
+                grid.innerHTML = `<div class="col-span-full text-center text-slate-400 text-sm py-10">Aucun post-it sur le tableau 3D.</div>`;
+                return;
+            }
+            whiteboardNotes.forEach((note, idx) => {
+                const card = document.createElement("div");
+                card.className = "p-4 rounded-2xl shadow-lg flex flex-col justify-between min-h-[120px] text-slate-900";
+                card.style.backgroundColor = note.color || "#fef08a";
+                card.innerHTML = `
+                    <div class="text-xs font-bold leading-snug break-words">${escapeHtml(note.text)}</div>
+                    <div class="mt-3 pt-2 border-t border-black/10 flex items-center justify-between text-[11px] opacity-80">
+                        <span class="truncate max-w-[100px]">— ${escapeHtml(note.author || "Anonyme")}</span>
+                        <div class="flex items-center gap-1">
+                            <button type="button" class="move-left-btn font-bold px-1.5 py-0.5 rounded hover:bg-black/10">←</button>
+                            <button type="button" class="move-right-btn font-bold px-1.5 py-0.5 rounded hover:bg-black/10">→</button>
+                            <button type="button" class="del-btn font-bold px-1.5 py-0.5 rounded hover:bg-black/10">✕</button>
+                        </div>
+                    </div>
+                `;
+                card.querySelector(".move-left-btn").addEventListener("click", () => moveWhiteboardNote(idx, -1));
+                card.querySelector(".move-right-btn").addEventListener("click", () => moveWhiteboardNote(idx, 1));
+                card.querySelector(".del-btn").addEventListener("click", () => deleteWhiteboardNote(note.id));
+                grid.appendChild(card);
+            });
+        }
+
+        // --- GEMINI API (BORNE IA + ÉCRAN GÉANT) ---
+        function openAIModal() {
+            activeModal = "ai";
+            document.getElementById("aiModal").classList.remove("hidden");
+            document.getElementById("aiInput").focus();
+        }
+        function closeAIModal() {
+            if (activeModal === "ai") activeModal = null;
+            document.getElementById("aiModal").classList.add("hidden");
+        }
+
+        async function callGeminiAPI(prompt, responseSchema = null) {
+            const apiKey = "";
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+            const notesContext = whiteboardNotes.length > 0
+                ? whiteboardNotes.map((n, i) => `${i + 1}. "${n.text}" (par ${n.author})`).join("\n")
+                : "Le tableau blanc est actuellement vide.";
+
+            const systemPrompt = `Tu es l'assistant IA Gemini intégré dans un bureau virtuel 3D d'entreprise. Réponds en français, de manière claire, concise et percutante.\nContenu actuel du tableau blanc 3D :\n${notesContext}`;
+
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+                systemInstruction: { parts: [{ text: systemPrompt }] }
+            };
+
+            if (responseSchema) {
+                payload.generationConfig = {
+                    responseMimeType: "application/json",
+                    responseSchema
+                };
+            }
+
+            const delays = [1000, 2000, 4000];
+            for (let i = 0; i <= delays.length; i++) {
+                try {
+                    const res = await fetch(apiUrl, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload)
+                    });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const data = await res.json();
+                    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (text) return text;
+                    throw new Error("Réponse vide");
+                } catch (err) {
+                    if (i < delays.length) await new Promise(r => setTimeout(r, delays[i]));
+                    else return null;
+                }
+            }
+        }
+
+        async function handleAIQuery(question, isSuggestMode = false) {
+            const container = document.getElementById("aiChatMessages");
+            const input = document.getElementById("aiInput");
+            const btn = document.getElementById("btnSendAI");
+
+            const userDiv = document.createElement("div");
+            userDiv.className = "flex justify-end";
+            userDiv.innerHTML = `<div class="bg-indigo-600 text-white rounded-2xl rounded-tr-none px-4 py-2.5 max-w-[85%] text-sm">${escapeHtml(question)}</div>`;
+            container.appendChild(userDiv);
+
+            const loadingDiv = document.createElement("div");
+            loadingDiv.className = "flex gap-3";
+            loadingDiv.innerHTML = `
+                <div class="w-8 h-8 rounded-full bg-indigo-600 flex items-center justify-center shrink-0 text-sm">🤖</div>
+                <div class="bg-slate-800 border border-slate-700 rounded-2xl rounded-tl-none px-4 py-3 text-slate-400 text-xs">Réflexion Gemini en cours...</div>
+            `;
+            container.appendChild(loadingDiv);
+            container.scrollTop = container.scrollHeight;
+
+            input.value = ""; input.disabled = true; btn.disabled = true;
+
+            const raw = await callGeminiAPI(
+                isSuggestMode ? "Propose exactement 3 idées courtes (max 70 caractères chacune) d'usages concrets de l'IA en entreprise, à coller sur notre tableau blanc." : question,
+                isSuggestMode ? { type: "ARRAY", items: { type: "STRING" } } : null
+            );
+            loadingDiv.remove();
+
+            const aiDiv = document.createElement("div");
+            aiDiv.className = "flex gap-3";
+
+            if (!raw) {
+                aiDiv.innerHTML = `<div class="w-8 h-8 rounded-full bg-indigo-600 flex items-center justify-center shrink-0 text-sm">🤖</div><div class="bg-slate-800 border border-slate-700 rounded-2xl rounded-tl-none px-4 py-3 text-rose-300 text-xs">Impossible de contacter Gemini pour le moment.</div>`;
+            } else if (isSuggestMode) {
+                let ideas = [];
+                try { ideas = JSON.parse(raw); } catch { ideas = [raw]; }
+                const listHtml = ideas.map(id => `<li class="mb-1">• ${escapeHtml(id)}</li>`).join("");
+                aiDiv.innerHTML = `
+                    <div class="w-8 h-8 rounded-full bg-indigo-600 flex items-center justify-center shrink-0 text-sm">🤖</div>
+                    <div class="bg-slate-800 border border-slate-700 rounded-2xl rounded-tl-none px-4 py-3 text-slate-200 max-w-[85%] space-y-3">
+                        <div class="font-semibold text-white text-xs">Voici 3 idées prêtes pour le tableau blanc 3D :</div>
+                        <ul class="text-xs text-slate-300">${listHtml}</ul>
+                        <button type="button" class="stick-all-btn px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow">📌 Coller ces 3 idées sur le tableau 3D</button>
+                    </div>
+                `;
+                aiDiv.querySelector(".stick-all-btn").addEventListener("click", async (e) => {
+                    e.target.disabled = true; e.target.textContent = "✅ Collées sur le tableau 3D !";
+                    const colors = ["#fef08a", "#bae6fd", "#bbf7d0"];
+                    for (let k = 0; k < ideas.length; k++) await addWhiteboardNote(ideas[k], "Gemini IA", colors[k % colors.length]);
+                    showToast("✨ 3 idées collées sur le tableau blanc 3D !");
+                });
+            } else {
+                const formatted = escapeHtml(raw).replace(/\*\*(.*?)\*\*/g, `<strong class="text-white">$1</strong>`).replace(/\n/g, "<br>");
+                aiDiv.innerHTML = `<div class="w-8 h-8 rounded-full bg-indigo-600 flex items-center justify-center shrink-0 text-sm">🤖</div><div class="bg-slate-800 border border-slate-700 rounded-2xl rounded-tl-none px-4 py-3 text-slate-200 max-w-[85%] leading-relaxed">${formatted}</div>`;
+            }
+
+            container.appendChild(aiDiv);
+            container.scrollTop = container.scrollHeight;
+            input.disabled = false; btn.disabled = false; input.focus();
+        }
+
+        async function generateSlideWithGemini(promptText, buttonEl) {
+            const origText = buttonEl.textContent;
+            buttonEl.disabled = true;
+            buttonEl.textContent = "⏳ Génération...";
+
+            const schema = {
+                type: "OBJECT",
+                properties: {
+                    title: { type: "STRING" },
+                    subtitle: { type: "STRING" },
+                    bullets: { type: "ARRAY", items: { type: "STRING" } }
+                }
+            };
+
+            const raw = await callGeminiAPI(promptText, schema);
+            buttonEl.disabled = false;
+            buttonEl.textContent = origText;
+
+            if (!raw) {
+                showToast("Impossible de joindre Gemini pour générer la diapo.");
+                return;
+            }
+            try {
+                const parsed = JSON.parse(raw);
+                await publishSlide({
+                    title: parsed.title || "Présentation IA",
+                    subtitle: parsed.subtitle || "Généré en direct par Gemini",
+                    bullets: Array.isArray(parsed.bullets) ? parsed.bullets.slice(0, 4) : [],
+                    theme: document.getElementById("screenThemeSelect").value || "indigo"
+                });
+            } catch (e) {
+                showToast("Erreur de format lors de la génération de la diapo.");
+            }
+        }
+
+        // =========================================================================
+        // 10. CHAT, COLLÈGUES & ÉCOUTEURS D'ÉVÉNEMENTS
+        // =========================================================================
+        async function sendChatMessage(text, isSystem = false) {
+            const clean = text.trim();
+            if (!clean) return;
+            const msg = {
+                senderId: localPlayer.id,
+                senderName: isSystem ? "Système" : localPlayer.name,
+                text: clean,
+                isSystem,
+                createdAt: Date.now()
+            };
+            if (!isSystem) {
+                localPlayer.bubbleText = clean;
+                localPlayer.bubbleUntil = Date.now() + 5500;
+                if (localAvatarGroup) updateAvatarBubble(localAvatarGroup, clean, localPlayer.bubbleUntil);
+                syncLocalPlayer(true);
+            }
+            if (isFirebaseReady && currentUser) {
+                try { await addDoc(collection(db, "artifacts", appId, "public", "data", "messages"), msg); } catch (e) {}
+            } else {
+                chatMessages.push({ id: "m_" + Date.now(), ...msg });
+                renderChatMessages();
+            }
+        }
+
+        function renderChatMessages() {
+            const el = document.getElementById("chatMessages");
+            if (!el) return;
+            el.innerHTML = "";
+            chatMessages.forEach(m => {
+                const div = document.createElement("div");
+                if (m.isSystem) {
+                    div.className = "text-[11px] text-slate-400 italic";
+                    div.textContent = `• ${m.text}`;
+                } else {
+                    div.className = "text-xs leading-snug";
+                    div.innerHTML = `<span class="font-bold text-indigo-300">${escapeHtml(m.senderName)} :</span> <span class="text-slate-200">${escapeHtml(m.text)}</span>`;
+                }
+                el.appendChild(div);
+            });
+            el.scrollTop = el.scrollHeight;
+        }
+
+        function renderColleaguesList() {
+            const el = document.getElementById("colleaguesList");
+            if (!el) return;
+            const all = [
+                { name: localPlayer.name, color: localPlayer.topColor, status: localPlayer.status, isMe: true },
+                ...Array.from(remotePlayers.values()).map(r => ({ name: r.data.name, color: r.data.topColor || "#6366f1", status: r.data.status, isMe: false }))
+            ];
+            document.getElementById("onlineCount").textContent = all.length;
+            el.innerHTML = "";
+            all.forEach(p => {
+                const dot = p.status === "En réunion" ? "bg-rose-500" : p.status === "Focus" ? "bg-sky-400" : p.status === "Pause café" ? "bg-amber-400" : "bg-emerald-400";
+                const row = document.createElement("div");
+                row.className = "flex items-center justify-between text-xs bg-slate-900/60 px-2 py-1 rounded-lg";
+                row.innerHTML = `
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="w-3 h-3 rounded-full shrink-0" style="background:${p.color || "#6366f1"}"></span>
+                        <span class="truncate text-slate-200 font-medium">${escapeHtml(p.name)} ${p.isMe ? `<span class="text-indigo-400">(Vous)</span>` : ""}</span>
+                    </div>
+                    <span class="w-2 h-2 rounded-full shrink-0 ${dot}" title="${escapeHtml(p.status)}"></span>
+                `;
+                el.appendChild(row);
+            });
+        }
+
+        function setupEventListeners() {
+            // Studio d'Avatar
+            document.getElementById("btnRandomAvatar").addEventListener("click", randomizeDraftAvatar);
+            document.getElementById("btnSaveAvatar").addEventListener("click", applyStudioAndEnter);
+            document.getElementById("btnCloseStudio").addEventListener("click", closeAvatarStudio);
+            document.getElementById("btnOpenStudio").addEventListener("click", openAvatarStudio);
+
+            // Clavier
+            window.addEventListener("keydown", (e) => {
+                const k = e.key.toLowerCase();
+                if (k === "w" || k === "z" || e.key === "ArrowUp") keys.forward = true;
+                if (k === "s" || e.key === "ArrowDown") keys.backward = true;
+                if (k === "a" || k === "q" || e.key === "ArrowLeft") keys.left = true;
+                if (k === "d" || e.key === "ArrowRight") keys.right = true;
+                if (e.key === "Shift") keys.shift = true;
+
+                if (e.key === "Escape") {
+                    closeWhiteboardModal();
+                    closeAIModal();
+                    closeScreenModal();
+                    closeAvatarStudio();
+                    return;
+                }
+
+                const isTyping = document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA");
+                if (isTyping || !localPlayer.joined) return;
+
+                if (e.code === "Space" && !activeModal) {
+                    e.preventDefault();
+                    if (localPlayer.sittingSeatId) {
+                        standUp();
+                    } else if (jumpState.isGrounded) {
+                        jumpState.vy = JUMP_FORCE;
+                        jumpState.isGrounded = false;
+                        playJumpSound();
+                        syncLocalPlayer(true);
+                    }
+                } else if (k === "p" && !activeModal) {
+                    e.preventDefault();
+                    openAvatarStudio();
+                } else if (k === "e" && !activeModal) {
+                    e.preventDefault();
+                    if (localPlayer.sittingSeatId) standUp();
+                    else if (nearbyInteractable) nearbyInteractable.action();
+                } else if (e.key === "Enter" && !activeModal) {
+                    e.preventDefault();
+                    document.getElementById("chatInput").focus();
+                }
+            });
+
+            window.addEventListener("keyup", (e) => {
+                const k = e.key.toLowerCase();
+                if (k === "w" || k === "z" || e.key === "ArrowUp") keys.forward = false;
+                if (k === "s" || e.key === "ArrowDown") keys.backward = false;
+                if (k === "a" || k === "q" || e.key === "ArrowLeft") keys.left = false;
+                if (k === "d" || e.key === "ArrowRight") keys.right = false;
+                if (e.key === "Shift") keys.shift = false;
+            });
+
+            // Orbite caméra + clic-au-sol + clic sur objets/sièges
+            const container = document.getElementById("threeContainer");
+            let dragMoved = false;
+            container.addEventListener("contextmenu", e => e.preventDefault());
+            container.addEventListener("mousedown", (e) => {
+                camOrbit.isDragging = true; dragMoved = false;
+                camOrbit.lastX = e.clientX; camOrbit.lastY = e.clientY;
+            });
+            window.addEventListener("mousemove", (e) => {
+                if (!camOrbit.isDragging) return;
+                const dx = e.clientX - camOrbit.lastX, dy = e.clientY - camOrbit.lastY;
+                if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragMoved = true;
+                camOrbit.yaw -= dx * 0.006;
+                camOrbit.pitch = Math.max(0.15, Math.min(1.15, camOrbit.pitch + dy * 0.005));
+                camOrbit.lastX = e.clientX; camOrbit.lastY = e.clientY;
+            });
+            window.addEventListener("mouseup", (e) => {
+                if (!camOrbit.isDragging) return;
+                camOrbit.isDragging = false;
+                if (!dragMoved && localPlayer.joined && !activeModal && e.button === 0) {
+                    const mouse = new THREE.Vector2(
+                        (e.clientX / window.innerWidth) * 2 - 1,
+                        -(e.clientY / window.innerHeight) * 2 + 1
+                    );
+                    raycaster.setFromCamera(mouse, camera);
+
+                    const meshes = interactables.map(i => i.meshForHighlight).filter(Boolean);
+                    const hits = raycaster.intersectObjects(meshes, false);
+                    if (hits.length > 0) {
+                        const found = interactables.find(i => i.meshForHighlight === hits[0].object);
+                        if (found) { found.action(); return; }
+                    }
+
+                    if (floorMesh) {
+                        const floorHits = raycaster.intersectObject(floorMesh, false);
+                        if (floorHits.length > 0) {
+                            if (localPlayer.sittingSeatId) standUp();
+                            const pt = floorHits[0].point;
+                            localPlayer.targetMove = new THREE.Vector3(pt.x, 0, pt.z);
+                            clickMarker.position.set(pt.x, 0.04, pt.z);
+                            clickMarker.visible = true;
+                        }
+                    }
+                }
+            });
+            container.addEventListener("wheel", (e) => {
+                camOrbit.distance = Math.max(5.5, Math.min(20, camOrbit.distance + e.deltaY * 0.008));
+            }, { passive: true });
+
+            // Tactile caméra
+            container.addEventListener("touchstart", (e) => {
+                if (e.touches.length === 1) { camOrbit.isDragging = true; camOrbit.lastX = e.touches[0].clientX; camOrbit.lastY = e.touches[0].clientY; }
+            }, { passive: true });
+            container.addEventListener("touchmove", (e) => {
+                if (camOrbit.isDragging && e.touches.length === 1) {
+                    camOrbit.yaw -= (e.touches[0].clientX - camOrbit.lastX) * 0.007;
+                    camOrbit.pitch = Math.max(0.15, Math.min(1.15, camOrbit.pitch + (e.touches[0].clientY - camOrbit.lastY) * 0.006));
+                    camOrbit.lastX = e.touches[0].clientX; camOrbit.lastY = e.touches[0].clientY;
+                }
+            }, { passive: true });
+            container.addEventListener("touchend", () => { camOrbit.isDragging = false; });
+
+            // HUD, Audience & Chat
+            document.getElementById("btnToggleSound").addEventListener("click", () => {
+                soundEnabled = !soundEnabled;
+                document.getElementById("soundIcon").textContent = soundEnabled ? "🔊" : "🔇";
+                showToast(soundEnabled ? "🔊 Effets sonores activés" : "🔇 Effets sonores coupés");
+            });
+            document.getElementById("btnInteract").addEventListener("click", () => {
+                if (localPlayer.sittingSeatId) standUp();
+                else if (nearbyInteractable) nearbyInteractable.action();
+            });
+            document.getElementById("btnClap").addEventListener("click", () => {
+                triggerEmote("👏");
+                sendChatMessage(`${localPlayer.name} applaudit ! 👏`, true);
+            });
+            document.getElementById("btnRaiseHand").addEventListener("click", () => {
+                localPlayer.raiseHandUntil = Date.now() + 4000;
+                triggerEmote("✋");
+                sendChatMessage(`${localPlayer.name} lève la main pour poser une question ! ✋`, true);
+            });
+            document.getElementById("hudStatusSelect").addEventListener("change", (e) => {
+                localPlayer.status = e.target.value;
+                if (localAvatarGroup) updateAvatarLabel(localAvatarGroup, localPlayer);
+                syncLocalPlayer(true);
+                renderColleaguesList();
+            });
+            document.querySelectorAll(".emote-btn").forEach(b => b.addEventListener("click", () => triggerEmote(b.dataset.emote)));
+            document.getElementById("chatForm").addEventListener("submit", (e) => {
+                e.preventDefault();
+                const inp = document.getElementById("chatInput");
+                sendChatMessage(inp.value);
+                inp.value = ""; inp.blur();
+            });
+
+            // Tableau blanc
+            document.getElementById("btnCloseWhiteboard").addEventListener("click", closeWhiteboardModal);
+            document.getElementById("btnAddNote").addEventListener("click", () => addWhiteboardNote());
+            document.getElementById("noteInput").addEventListener("keydown", e => { if (e.key === "Enter") addWhiteboardNote(); });
+            document.querySelectorAll("#noteColorPicker button").forEach(b => {
+                b.addEventListener("click", () => {
+                    selectedNoteHex = b.dataset.hex;
+                    document.querySelectorAll("#noteColorPicker button").forEach(x => x.classList.replace("border-white", "border-transparent"));
+                    b.classList.replace("border-transparent", "border-white");
+                });
+            });
+
+            // Borne IA
+            document.getElementById("btnCloseAI").addEventListener("click", closeAIModal);
+            document.getElementById("aiForm").addEventListener("submit", (e) => {
+                e.preventDefault();
+                const q = document.getElementById("aiInput").value.trim();
+                if (q) handleAIQuery(q, false);
+            });
+            document.getElementById("btnAISummarize").addEventListener("click", () => {
+                handleAIQuery("Fais-moi un résumé structuré des post-its du tableau blanc 3D avec un plan d'action concret.", false);
+            });
+            document.getElementById("btnAISuggest").addEventListener("click", () => {
+                handleAIQuery("Suggère 3 idées d'usages de l'IA au bureau à coller sur le tableau blanc.", true);
+            });
+
+            // Écran géant Auditorium
+            document.getElementById("btnCloseScreen").addEventListener("click", closeScreenModal);
+            document.getElementById("btnPrevSlide").addEventListener("click", () => {
+                currentSlideIndex = (currentSlideIndex - 1 + DEMO_SLIDES.length) % DEMO_SLIDES.length;
+                publishSlide(DEMO_SLIDES[currentSlideIndex]);
+            });
+            document.getElementById("btnNextSlide").addEventListener("click", () => {
+                currentSlideIndex = (currentSlideIndex + 1) % DEMO_SLIDES.length;
+                publishSlide(DEMO_SLIDES[currentSlideIndex]);
+            });
+            document.getElementById("btnApplyCustomSlide").addEventListener("click", () => {
+                const title = document.getElementById("screenTitleInput").value.trim() || "Présentation";
+                const subtitle = document.getElementById("screenSubtitleInput").value.trim();
+                const bullets = document.getElementById("screenBulletsInput").value.split("\n").map(s => s.trim()).filter(Boolean);
+                const theme = document.getElementById("screenThemeSelect").value;
+                publishSlide({ title, subtitle, bullets, theme });
+            });
+            document.getElementById("btnGenAISlide").addEventListener("click", (e) => {
+                const topic = document.getElementById("aiSlideTopic").value.trim();
+                if (!topic) { showToast("Entrez un sujet pour générer la diapo avec Gemini."); return; }
+                generateSlideWithGemini(`Crée une diapositive de présentation professionnelle en français sur le sujet : "${topic}". Donne un titre court, un sous-titre et 3 à 4 points clés percutants (max 65 caractères par point).`, e.target);
+            });
+            document.getElementById("btnProjectBoard").addEventListener("click", (e) => {
+                generateSlideWithGemini("Résume les post-its du tableau blanc 3D sous forme d'une diapositive de présentation claire (titre, sous-titre et 3 à 4 points clés concis).", e.target);
+            });
+        }
+
+        window.onload = function () {
+            initThreeScene();
+            setupEventListeners();
+            initFirebase();
+            openAvatarStudio();
+            animate();
+        };
+    </script>
+</body>
+</html>

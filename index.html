@@ -756,12 +756,100 @@
             osc.stop(now + 0.09);
         }
 
+        function playDoorSound(isOpen) {
+            if (!soundEnabled) return;
+            const ctx = getAudioContext();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(isOpen ? 260 : 340, now);
+            osc.frequency.exponentialRampToValueAtTime(isOpen ? 420 : 190, now + 0.14);
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.11, now + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.17);
+        }
+
+        function playMicrowaveHumSound(durationSec = 4.0) {
+            if (!soundEnabled) return;
+            const ctx = getAudioContext();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            // Petit bip de démarrage
+            const beep = ctx.createOscillator();
+            const beepGain = ctx.createGain();
+            beep.type = "sine";
+            beep.frequency.setValueAtTime(980, now);
+            beepGain.gain.setValueAtTime(0.001, now);
+            beepGain.gain.linearRampToValueAtTime(0.09, now + 0.01);
+            beepGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+            beep.connect(beepGain);
+            beepGain.connect(ctx.destination);
+            beep.start(now);
+            beep.stop(now + 0.1);
+
+            // Bourdonnement doux du micro-ondes
+            const hum = ctx.createOscillator();
+            const humGain = ctx.createGain();
+            hum.type = "sawtooth";
+            hum.frequency.setValueAtTime(118, now + 0.08);
+            const filter = ctx.createBiquadFilter();
+            filter.type = "lowpass";
+            filter.frequency.setValueAtTime(240, now + 0.08);
+            humGain.gain.setValueAtTime(0.001, now + 0.08);
+            humGain.gain.linearRampToValueAtTime(0.035, now + 0.25);
+            humGain.gain.setValueAtTime(0.035, now + durationSec - 0.15);
+            humGain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
+            hum.connect(filter);
+            filter.connect(humGain);
+            humGain.connect(ctx.destination);
+            hum.start(now + 0.08);
+            hum.stop(now + durationSec + 0.05);
+        }
+
+        function playMicrowaveDingSound() {
+            if (!soundEnabled) return;
+            const ctx = getAudioContext();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            [1760, 3520].forEach((freq, idx) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = "sine";
+                osc.frequency.setValueAtTime(freq, now);
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.linearRampToValueAtTime(idx === 0 ? 0.16 : 0.06, now + 0.01);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(now);
+                osc.stop(now + 1.0);
+            });
+        }
+
         // Three.js scène principale
         let scene, camera, renderer, clock, raycaster, floorMesh, clickMarker;
+        const walkableFloors = [];
         let localAvatarGroup = null;
         let whiteboardCanvas, whiteboardCtx, whiteboardTexture;
         let giantScreenCanvas, giantScreenCtx, giantScreenTexture;
         let aiCoreGroup, aiRing1, aiRing2;
+        let managerDoorPivot = null, managerDoorCollider = null, managerDoorInteractable = null;
+        const managerDoorState = { isOpen: false };
+        const microwaveState = {
+            isRunning: false,
+            endAt: 0,
+            turntable: null,
+            lightMat: null,
+            ledMat: null,
+            interactable: null,
+            pos: new THREE.Vector3(1.15, 1.55, 19.5)
+        };
 
         const colliders = [];
         const interactables = [];
@@ -988,6 +1076,50 @@
                     redrawGiantScreenTexture();
                 }, (err) => console.warn("Erreur screenShare listener:", err));
             } catch (e) { console.warn(e); }
+
+            // 6. Porte du Bureau de gestion (synchronisée temps réel)
+            try {
+                const doorRef = ref(db, `${CHATROOM_ROOT}/doors/managerOffice`);
+                onValue(doorRef, (snap) => {
+                    const val = snap.val();
+                    if (val && typeof val.isOpen === "boolean") {
+                        setManagerDoorOpen(val.isOpen, true);
+                    }
+                }, (err) => console.warn("Erreur door listener:", err));
+            } catch (e) { console.warn(e); }
+        }
+
+        function setManagerDoorOpen(isOpen, fromRemote = false) {
+            const changed = managerDoorState.isOpen !== Boolean(isOpen);
+            managerDoorState.isOpen = Boolean(isOpen);
+            if (managerDoorCollider) managerDoorCollider.active = !managerDoorState.isOpen;
+            if (managerDoorInteractable) {
+                managerDoorInteractable.label = managerDoorState.isOpen
+                    ? "Fermer la porte du Bureau de gestion 🚪"
+                    : "Ouvrir la porte du Bureau de gestion 🚪";
+            }
+            if (changed && fromRemote) {
+                playDoorSound(managerDoorState.isOpen);
+            }
+        }
+
+        async function toggleManagerDoor() {
+            const nextOpen = !managerDoorState.isOpen;
+            setManagerDoorOpen(nextOpen, false);
+            playDoorSound(nextOpen);
+            showToast(nextOpen ? "🚪 Porte du Bureau de gestion ouverte." : "🚪 Porte du Bureau de gestion fermée.");
+
+            if (isFirebaseReady && currentUser) {
+                try {
+                    await set(ref(db, `${CHATROOM_ROOT}/doors/managerOffice`), {
+                        isOpen: nextOpen,
+                        updatedBy: String(localPlayer.name || "Invité").slice(0, 24),
+                        updatedAt: Date.now()
+                    });
+                } catch (e) {
+                    console.warn("Erreur sync porte Bureau de gestion:", e);
+                }
+            }
         }
 
         let lastSync = 0;
@@ -1672,7 +1804,7 @@
             dirLight.castShadow = true;
             dirLight.shadow.mapSize.width = 2048;
             dirLight.shadow.mapSize.height = 2048;
-            const d = 32;
+            const d = 38;
             dirLight.shadow.camera.left = -d;
             dirLight.shadow.camera.right = d;
             dirLight.shadow.camera.top = d;
@@ -1685,6 +1817,8 @@
             buildCoffeeZone();
             buildAIZone();
             buildAuditoriumZone();
+            buildManagerOfficeZone();
+            buildLunchRoomZone();
             buildPlants();
 
             clickMarker = new THREE.Mesh(
@@ -1759,6 +1893,7 @@
             floorMesh.position.set(8, 0, 0);
             floorMesh.receiveShadow = true;
             scene.add(floorMesh);
+            walkableFloors.push(floorMesh);
 
             // Tapis des 4 zones du bureau
             const zoneMats = [
@@ -1792,17 +1927,27 @@
             scene.add(northWallAud);
             addBoxCollider(8, -14, 52, 0.6);
 
-            // Mur Sud
-            const southWall = new THREE.Mesh(new THREE.BoxGeometry(52, 3.8, 0.3), glassMat);
-            southWall.position.set(8, 1.9, 14);
-            scene.add(southWall);
-            addBoxCollider(8, 14, 52, 0.5);
+            // Mur Sud (ouvert entre x = -5 et x = +0.5 pour l'entrée de la Salle de dîner)
+            const southWallWest = new THREE.Mesh(new THREE.BoxGeometry(13, 3.8, 0.3), glassMat);
+            southWallWest.position.set(-11.5, 1.9, 14);
+            scene.add(southWallWest);
+            addBoxCollider(-11.5, 14, 13, 0.5);
 
-            // Mur Ouest
-            const westWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.8, 28), glassMat);
-            westWall.position.set(-18, 1.9, 0);
-            scene.add(westWall);
-            addBoxCollider(-18, 0, 0.5, 28);
+            const southWallEast = new THREE.Mesh(new THREE.BoxGeometry(33.5, 3.8, 0.3), glassMat);
+            southWallEast.position.set(17.25, 1.9, 14);
+            scene.add(southWallEast);
+            addBoxCollider(17.25, 14, 33.5, 0.5);
+
+            // Mur Ouest (ouvert entre z = -6 et z = +6 pour la façade vitrée du Bureau de gestion)
+            const westWallNorth = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.8, 8), glassMat);
+            westWallNorth.position.set(-18, 1.9, -10);
+            scene.add(westWallNorth);
+            addBoxCollider(-18, -10, 0.5, 8);
+
+            const westWallSouth = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.8, 8), glassMat);
+            westWallSouth.position.set(-18, 1.9, 10);
+            scene.add(westWallSouth);
+            addBoxCollider(-18, 10, 0.5, 8);
 
             // Mur Est (Auditorium acoustique)
             const eastWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 6.2, 28), darkWallMat);
@@ -2337,8 +2482,677 @@
             if (giantScreenTexture) giantScreenTexture.needsUpdate = true;
         }
 
+        function buildManagerOfficeZone() {
+            // Pièce dédiée à l'Ouest : x = -29 à -18 (11m), z = -6 à +6 (12m)
+            const frameMat = new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.4, metalness: 0.35 });
+            const clearGlassMat = new THREE.MeshStandardMaterial({
+                color: "#bae6fd",
+                transparent: true,
+                opacity: 0.2,
+                roughness: 0.08,
+                metalness: 0.1
+            });
+            const solidWallMat = new THREE.MeshStandardMaterial({ color: "#e2e8f0", roughness: 0.55 });
+
+            // Sol parquet moderne du Bureau de gestion
+            const woodCanvas = document.createElement("canvas");
+            woodCanvas.width = 256; woodCanvas.height = 256;
+            const wctx = woodCanvas.getContext("2d");
+            wctx.fillStyle = "#b48a64";
+            wctx.fillRect(0, 0, 256, 256);
+            wctx.strokeStyle = "#8c6543";
+            wctx.lineWidth = 2;
+            for (let y = 0; y < 256; y += 32) {
+                wctx.beginPath(); wctx.moveTo(0, y); wctx.lineTo(256, y); wctx.stroke();
+                const offset = (y / 32) % 2 === 0 ? 0 : 64;
+                for (let x = offset; x < 256; x += 128) {
+                    wctx.beginPath(); wctx.moveTo(x, y); wctx.lineTo(x, y + 32); wctx.stroke();
+                }
+            }
+            const woodTex = new THREE.CanvasTexture(woodCanvas);
+            woodTex.wrapS = THREE.RepeatWrapping;
+            woodTex.wrapT = THREE.RepeatWrapping;
+            woodTex.repeat.set(4, 4);
+
+            const mgrFloor = new THREE.Mesh(
+                new THREE.PlaneGeometry(11, 12),
+                new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.65, metalness: 0.05 })
+            );
+            mgrFloor.rotation.x = -Math.PI / 2;
+            mgrFloor.position.set(-23.5, 0.004, 0);
+            mgrFloor.receiveShadow = true;
+            scene.add(mgrFloor);
+            walkableFloors.push(mgrFloor);
+
+            // Tapis exécutif élégant sous le bureau et les chaises invités
+            const execRug = new THREE.Mesh(
+                new THREE.PlaneGeometry(7.8, 7.2),
+                new THREE.MeshStandardMaterial({ color: "#312e81", roughness: 0.92 })
+            );
+            execRug.rotation.x = -Math.PI / 2;
+            execRug.position.set(-24.0, 0.018, 0);
+            execRug.receiveShadow = true;
+            scene.add(execRug);
+
+            // Helper pour cloison vitrée panoramique avec encadrement métallique foncé
+            function addGlassPartition(x, z, len, height, alongZ) {
+                const g = new THREE.Group();
+                g.position.set(x, 0, z);
+                const glass = new THREE.Mesh(
+                    new THREE.BoxGeometry(alongZ ? 0.12 : len, height - 0.24, alongZ ? len : 0.12),
+                    clearGlassMat
+                );
+                glass.position.y = height / 2;
+                g.add(glass);
+
+                const topBar = new THREE.Mesh(
+                    new THREE.BoxGeometry(alongZ ? 0.22 : len, 0.16, alongZ ? len : 0.22),
+                    frameMat
+                );
+                topBar.position.y = height - 0.08;
+                const botBar = new THREE.Mesh(
+                    new THREE.BoxGeometry(alongZ ? 0.22 : len, 0.14, alongZ ? len : 0.22),
+                    frameMat
+                );
+                botBar.position.y = 0.07;
+                g.add(topBar, botBar);
+
+                [-len / 2, len / 2].forEach(offset => {
+                    const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, height, 0.22), frameMat);
+                    post.position.set(alongZ ? 0 : offset, height / 2, alongZ ? offset : 0);
+                    post.castShadow = true;
+                    g.add(post);
+                });
+                scene.add(g);
+            }
+
+            // Façade Est vitrée (x = -18) avec grande baie Nord, grande baie Sud, et porte centrale (z = -1.1 à +1.1)
+            addGlassPartition(-18, -3.55, 4.9, 3.8, true);
+            addBoxCollider(-18, -3.55, 0.35, 4.9);
+
+            addGlassPartition(-18, 3.55, 4.9, 3.8, true);
+            addBoxCollider(-18, 3.55, 0.35, 4.9);
+
+            // Imposte vitrée + linteau au-dessus de la porte (z = -1.1 à +1.1)
+            const doorLintel = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 2.3), frameMat);
+            doorLintel.position.set(-18, 2.98, 0);
+            const doorTopFrame = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 2.3), frameMat);
+            doorTopFrame.position.set(-18, 3.72, 0);
+            const doorTransom = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.62, 2.16), clearGlassMat);
+            doorTransom.position.set(-18, 3.35, 0);
+            scene.add(doorLintel, doorTopFrame, doorTransom);
+
+            // Enseigne "BUREAU DE GESTION" au-dessus de la porte (côté couloir Est)
+            const signCanvas = document.createElement("canvas");
+            signCanvas.width = 512; signCanvas.height = 96;
+            const sctx = signCanvas.getContext("2d");
+            sctx.fillStyle = "#0f172a";
+            drawRoundRect(sctx, 4, 4, 504, 88, 16);
+            sctx.fill();
+            sctx.strokeStyle = "#818cf8";
+            sctx.lineWidth = 4;
+            drawRoundRect(sctx, 4, 4, 504, 88, 16);
+            sctx.stroke();
+            sctx.fillStyle = "#f8fafc";
+            sctx.font = "bold 30px Inter, sans-serif";
+            sctx.textAlign = "center";
+            sctx.fillText("👔 BUREAU DE GESTION", 256, 59);
+            const signTex = new THREE.CanvasTexture(signCanvas);
+            const signMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(2.35, 0.44),
+                new THREE.MeshBasicMaterial({ map: signTex })
+            );
+            signMesh.rotation.y = Math.PI / 2;
+            signMesh.position.set(-17.86, 3.36, 0);
+            scene.add(signMesh);
+
+            // Murs extérieurs du Bureau de gestion : Sud vitré, Ouest vitré, Nord plein élégant
+            addGlassPartition(-23.5, 6, 11, 3.8, false);
+            addBoxCollider(-23.5, 6, 11, 0.5);
+
+            addGlassPartition(-29, 0, 12, 3.8, true);
+            addBoxCollider(-29, 0, 0.5, 12);
+
+            const mgrNorthWall = new THREE.Mesh(new THREE.BoxGeometry(11.2, 3.8, 0.35), solidWallMat);
+            mgrNorthWall.position.set(-23.5, 1.9, -6);
+            mgrNorthWall.receiveShadow = true;
+            scene.add(mgrNorthWall);
+            addBoxCollider(-23.5, -6, 11.2, 0.5);
+
+            // Cadre décoratif moderne sur le mur Nord
+            const artFrame = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.5, 0.08), frameMat);
+            artFrame.position.set(-24.8, 2.35, -5.8);
+            const artInner = new THREE.Mesh(
+                new THREE.PlaneGeometry(2.55, 1.25),
+                new THREE.MeshStandardMaterial({ color: "#4338ca", emissive: "#312e81", emissiveIntensity: 0.35, roughness: 0.4 })
+            );
+            artInner.position.set(-24.8, 2.35, -5.75);
+            scene.add(artFrame, artInner);
+
+            // Crédence basse contre le mur Nord
+            const walnutMat = new THREE.MeshStandardMaterial({ color: "#5c3a21", roughness: 0.45 });
+            const credenza = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.85, 0.7), walnutMat);
+            credenza.position.set(-24.8, 0.425, -5.4);
+            credenza.castShadow = true; credenza.receiveShadow = true;
+            scene.add(credenza);
+            addBoxCollider(-24.8, -5.4, 3.6, 0.7);
+
+            // PORTE ARTICULÉE VITRÉE (charnière à x = -18, z = -1.08, s'ouvre vers l'intérieur)
+            managerDoorPivot = new THREE.Group();
+            managerDoorPivot.position.set(-18, 0, -1.08);
+
+            const doorW = 2.12, doorH = 2.88;
+            const doorGroup = new THREE.Group();
+            const doorGlass = new THREE.Mesh(
+                new THREE.BoxGeometry(0.08, doorH - 0.28, doorW - 0.24),
+                new THREE.MeshStandardMaterial({ color: "#e0f2fe", transparent: true, opacity: 0.32, roughness: 0.1 })
+            );
+            doorGlass.position.set(0, doorH / 2, doorW / 2);
+            doorGroup.add(doorGlass);
+
+            // Cadre bois/métal de la porte
+            const stiles = [
+                { y: doorH / 2, z: 0.06, h: doorH, d: 0.12 },
+                { y: doorH / 2, z: doorW - 0.06, h: doorH, d: 0.12 },
+                { y: doorH - 0.07, z: doorW / 2, h: 0.14, d: doorW },
+                { y: 0.08, z: doorW / 2, h: 0.16, d: doorW }
+            ];
+            stiles.forEach(s => {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(0.12, s.h, s.d), frameMat);
+                m.position.set(0, s.y, s.z);
+                m.castShadow = true;
+                doorGroup.add(m);
+            });
+
+            // Poignées métalliques des deux côtés
+            const handleMat = new THREE.MeshStandardMaterial({ color: "#cbd5e1", metalness: 0.85, roughness: 0.2 });
+            [-0.1, 0.1].forEach(hx => {
+                const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.55, 10), handleMat);
+                handle.position.set(hx, 1.25, doorW - 0.26);
+                doorGroup.add(handle);
+            });
+
+            // Surface cliquable invisible couvrant tout le battant de la porte
+            const doorHitMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(0.24, doorH, doorW),
+                new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+            );
+            doorHitMesh.position.set(0, doorH / 2, doorW / 2);
+            doorGroup.add(doorHitMesh);
+
+            managerDoorPivot.add(doorGroup);
+            scene.add(managerDoorPivot);
+
+            managerDoorCollider = { minX: -18.45, maxX: -17.55, minZ: -1.25, maxZ: 1.25, active: !managerDoorState.isOpen };
+            colliders.push(managerDoorCollider);
+
+            managerDoorInteractable = {
+                id: "manager_door",
+                label: managerDoorState.isOpen ? "Fermer la porte du Bureau de gestion 🚪" : "Ouvrir la porte du Bureau de gestion 🚪",
+                pos: new THREE.Vector3(-18, 1.4, 0),
+                radius: 3.4,
+                meshForHighlight: doorHitMesh,
+                action: () => toggleManagerDoor()
+            };
+            interactables.push(managerDoorInteractable);
+
+            // GRAND BUREAU DE DIRECTION (x = -24.8, z = 0)
+            const deskGroup = new THREE.Group();
+            deskGroup.position.set(-24.8, 0, 0);
+
+            const deskTop = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.14, 4.4), walnutMat);
+            deskTop.position.y = 1.05; deskTop.castShadow = true; deskTop.receiveShadow = true;
+            deskGroup.add(deskTop);
+
+            // Caissons latéraux + panneau de façade
+            [-1.85, 1.85].forEach(dz => {
+                const side = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.02, 0.45), frameMat);
+                side.position.set(0, 0.51, dz); side.castShadow = true;
+                deskGroup.add(side);
+            });
+            const modesty = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.88, 3.4), walnutMat);
+            modesty.position.set(0.75, 0.54, 0);
+            deskGroup.add(modesty);
+
+            // Sous-main cuir + écran large + clavier + lampe de bureau
+            const pad = new THREE.Mesh(
+                new THREE.BoxGeometry(0.72, 0.02, 1.35),
+                new THREE.MeshStandardMaterial({ color: "#0f172a", roughness: 0.7 })
+            );
+            pad.position.set(-0.42, 1.13, 0);
+            deskGroup.add(pad);
+
+            const monStand = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.25, 0.25), handleMat);
+            monStand.position.set(0.25, 1.24, 0);
+            const monScreen = new THREE.Mesh(
+                new THREE.BoxGeometry(0.08, 0.68, 1.45),
+                new THREE.MeshStandardMaterial({ color: "#0f172a", emissive: "#38bdf8", emissiveIntensity: 0.45 })
+            );
+            monScreen.position.set(0.2, 1.62, 0); monScreen.castShadow = true;
+            deskGroup.add(monStand, monScreen);
+
+            const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.06, 14), handleMat);
+            lampBase.position.set(0.15, 1.15, -1.65);
+            const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.55, 8), handleMat);
+            lampStem.position.set(0.15, 1.42, -1.65);
+            const lampShade = new THREE.Mesh(
+                new THREE.ConeGeometry(0.24, 0.2, 14),
+                new THREE.MeshStandardMaterial({ color: "#f59e0b", emissive: "#f59e0b", emissiveIntensity: 0.55 })
+            );
+            lampShade.position.set(0.15, 1.72, -1.65);
+            deskGroup.add(lampBase, lampStem, lampShade);
+
+            scene.add(deskGroup);
+            addBoxCollider(-24.8, 0, 2.0, 4.4);
+
+            // FAUTEUIL DE DIRECTION (assisable, face Est / vers les invités : rotY = Math.PI / 2)
+            const leatherMat = new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.45, metalness: 0.1 });
+            const execChair = new THREE.Group();
+            execChair.position.set(-26.45, 0, 0);
+
+            const execBase = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, 0.1, 14), handleMat);
+            execBase.position.y = 0.08;
+            const execStem = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.42, 10), handleMat);
+            execStem.position.y = 0.3;
+            const execSeat = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.18, 1.05), leatherMat.clone());
+            execSeat.position.y = 0.55; execSeat.castShadow = true;
+            const execBack = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.18, 1.02), leatherMat);
+            execBack.position.set(-0.46, 1.15, 0); execBack.castShadow = true;
+            const execArmL = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.1, 0.12), leatherMat);
+            execArmL.position.set(-0.04, 0.84, -0.52);
+            const execArmR = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.1, 0.12), leatherMat);
+            execArmR.position.set(-0.04, 0.84, 0.52);
+            execChair.add(execBase, execStem, execSeat, execBack, execArmL, execArmR);
+            scene.add(execChair);
+
+            registerSeat("manager_exec", -26.45, 0, 0, Math.PI / 2, "Bureau de gestion", false, execSeat);
+
+            // 2 CHAISES INVITÉS (assisables, face Ouest / vers le bureau : rotY = -Math.PI / 2)
+            const guestFabricMat = new THREE.MeshStandardMaterial({ color: "#4f46e5", roughness: 0.72 });
+            [-1.25, 1.25].forEach((gz, idx) => {
+                const gChair = new THREE.Group();
+                gChair.position.set(-22.5, 0, gz);
+
+                const gSeat = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.16, 0.95), guestFabricMat.clone());
+                gSeat.position.y = 0.54; gSeat.castShadow = true;
+                const gBack = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.82, 0.92), guestFabricMat);
+                gBack.position.set(0.42, 0.96, 0); gBack.castShadow = true;
+                const gArmL = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.09, 0.1), frameMat);
+                gArmL.position.set(0.05, 0.76, -0.46);
+                const gArmR = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.09, 0.1), frameMat);
+                gArmR.position.set(0.05, 0.76, 0.46);
+                [[-0.38, -0.38], [0.38, -0.38], [-0.38, 0.38], [0.38, 0.38]].forEach(([lx, lz]) => {
+                    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 0.5, 8), frameMat);
+                    leg.position.set(lx, 0.25, lz);
+                    gChair.add(leg);
+                });
+                gChair.add(gSeat, gBack, gArmL, gArmR);
+                scene.add(gChair);
+
+                registerSeat(`manager_guest_${idx + 1}`, -22.5, 0, gz, -Math.PI / 2, "Bureau de gestion", false, gSeat);
+            });
+        }
+
+        function buildLunchRoomZone() {
+            // Salle de dîner au Sud : x = -16 à +2 (18m), z = +14 à +25 (11m)
+            const frameMat = new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.4, metalness: 0.35 });
+            const wallMat = new THREE.MeshStandardMaterial({ color: "#f8fafc", roughness: 0.55 });
+            const clearWindowMat = new THREE.MeshStandardMaterial({
+                color: "#bae6fd",
+                transparent: true,
+                opacity: 0.16,
+                roughness: 0.06,
+                metalness: 0.1
+            });
+
+            // Sol carrelé chaleureux de la salle de dîner
+            const tileCanvas = document.createElement("canvas");
+            tileCanvas.width = 256; tileCanvas.height = 256;
+            const tctx = tileCanvas.getContext("2d");
+            tctx.fillStyle = "#fef3c7";
+            tctx.fillRect(0, 0, 256, 256);
+            tctx.fillStyle = "#fde68a";
+            tctx.fillRect(0, 0, 128, 128);
+            tctx.fillRect(128, 128, 128, 128);
+            tctx.strokeStyle = "#e7e5e4";
+            tctx.lineWidth = 3;
+            tctx.strokeRect(0, 0, 256, 256);
+            tctx.beginPath(); tctx.moveTo(128, 0); tctx.lineTo(128, 256); tctx.stroke();
+            tctx.beginPath(); tctx.moveTo(0, 128); tctx.lineTo(256, 128); tctx.stroke();
+            const tileTex = new THREE.CanvasTexture(tileCanvas);
+            tileTex.wrapS = THREE.RepeatWrapping;
+            tileTex.wrapT = THREE.RepeatWrapping;
+            tileTex.repeat.set(9, 5.5);
+
+            const lunchFloor = new THREE.Mesh(
+                new THREE.PlaneGeometry(18, 11),
+                new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.72 })
+            );
+            lunchFloor.rotation.x = -Math.PI / 2;
+            lunchFloor.position.set(-7, 0.004, 19.5);
+            lunchFloor.receiveShadow = true;
+            scene.add(lunchFloor);
+            walkableFloors.push(lunchFloor);
+
+            // Arche et enseigne "🍽️ SALLE DE DÎNER" au-dessus de l'entrée (x = -5 à +0.5, z = 14)
+            const headerBeam = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.65, 0.34), frameMat);
+            headerBeam.position.set(-2.25, 3.48, 14);
+            scene.add(headerBeam);
+
+            const signCanvas = document.createElement("canvas");
+            signCanvas.width = 512; signCanvas.height = 96;
+            const sctx = signCanvas.getContext("2d");
+            sctx.fillStyle = "#0f172a";
+            drawRoundRect(sctx, 4, 4, 504, 88, 16);
+            sctx.fill();
+            sctx.strokeStyle = "#f59e0b";
+            sctx.lineWidth = 4;
+            drawRoundRect(sctx, 4, 4, 504, 88, 16);
+            sctx.stroke();
+            sctx.fillStyle = "#fef3c7";
+            sctx.font = "bold 32px Inter, sans-serif";
+            sctx.textAlign = "center";
+            sctx.fillText("🍽️ SALLE DE DÎNER", 256, 60);
+            const signTex = new THREE.CanvasTexture(signCanvas);
+            const signMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(2.6, 0.48),
+                new THREE.MeshBasicMaterial({ map: signTex })
+            );
+            signMesh.rotation.y = Math.PI;
+            signMesh.position.set(-2.25, 3.48, 13.8);
+            scene.add(signMesh);
+
+            // Mur Est (cuisine : x = +2, z = 14..25)
+            const eastLunchWall = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.8, 11), wallMat);
+            eastLunchWall.position.set(2, 1.9, 19.5);
+            eastLunchWall.receiveShadow = true;
+            scene.add(eastLunchWall);
+            addBoxCollider(2, 19.5, 0.5, 11);
+
+            // Mur Ouest avec grande fenêtre latérale (x = -16, z = 14..25)
+            const westLow = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.95, 11), wallMat);
+            westLow.position.set(-16, 0.475, 19.5);
+            const westTop = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.4, 11), wallMat);
+            westTop.position.set(-16, 3.6, 19.5);
+            const westGlass = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.45, 10.6), clearWindowMat);
+            westGlass.position.set(-16, 2.18, 19.5);
+            scene.add(westLow, westTop, westGlass);
+            [14.1, 17.7, 21.3, 24.9].forEach(mz => {
+                const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.55, 0.14), frameMat);
+                post.position.set(-16, 2.18, mz);
+                scene.add(post);
+            });
+            addBoxCollider(-16, 19.5, 0.5, 11);
+
+            // MUR SUD : GRANDE FENÊTRE PANORAMIQUE VERS L'EXTÉRIEUR (z = 25, x = -16..+2)
+            const southKnee = new THREE.Mesh(new THREE.BoxGeometry(18.2, 0.95, 0.35), wallMat);
+            southKnee.position.set(-7, 0.475, 25);
+            const southSill = new THREE.Mesh(new THREE.BoxGeometry(18.2, 0.08, 0.5), frameMat);
+            southSill.position.set(-7, 0.96, 25);
+            const southLintel = new THREE.Mesh(new THREE.BoxGeometry(18.2, 0.38, 0.35), wallMat);
+            southLintel.position.set(-7, 3.61, 25);
+            const southPanoramaGlass = new THREE.Mesh(new THREE.BoxGeometry(17.7, 2.46, 0.1), clearWindowMat);
+            southPanoramaGlass.position.set(-7, 2.2, 25);
+            scene.add(southKnee, southSill, southLintel, southPanoramaGlass);
+
+            // Montants de fenêtre panoramique
+            for (let mx = -15.8; mx <= 1.85; mx += 3.52) {
+                const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.52, 0.22), frameMat);
+                mullion.position.set(mx, 2.2, 25);
+                scene.add(mullion);
+            }
+            addBoxCollider(-7, 25, 18.2, 0.5);
+
+            // DÉCOR EXTÉRIEUR VISIBLE PAR LES FENÊTRES (terrasse, pelouse, arbres, banc, lampadaires)
+            const lawn = new THREE.Mesh(
+                new THREE.PlaneGeometry(36, 16),
+                new THREE.MeshStandardMaterial({ color: "#15803d", roughness: 0.95 })
+            );
+            lawn.rotation.x = -Math.PI / 2;
+            lawn.position.set(-8, -0.04, 33);
+            lawn.receiveShadow = true;
+            scene.add(lawn);
+
+            const westLawn = new THREE.Mesh(
+                new THREE.PlaneGeometry(10, 14),
+                new THREE.MeshStandardMaterial({ color: "#15803d", roughness: 0.95 })
+            );
+            westLawn.rotation.x = -Math.PI / 2;
+            westLawn.position.set(-21.2, -0.04, 20.5);
+            scene.add(westLawn);
+
+            // Terrasse en bois juste à l'extérieur de la fenêtre Sud
+            const patio = new THREE.Mesh(
+                new THREE.BoxGeometry(18, 0.14, 2.8),
+                new THREE.MeshStandardMaterial({ color: "#92400e", roughness: 0.8 })
+            );
+            patio.position.set(-7, 0.03, 26.6);
+            patio.receiveShadow = true;
+            scene.add(patio);
+
+            // Arbres extérieurs stylisés
+            const trunkMat = new THREE.MeshStandardMaterial({ color: "#78350f", roughness: 0.9 });
+            const treeLeafMat1 = new THREE.MeshStandardMaterial({ color: "#22c55e", roughness: 0.75 });
+            const treeLeafMat2 = new THREE.MeshStandardMaterial({ color: "#16a34a", roughness: 0.78 });
+            const treeCoords = [
+                [-14.5, 30.2, 1.15], [-9.2, 32.5, 1.3], [-3.8, 30.5, 1.1],
+                [1.8, 31.2, 1.25], [-19.4, 21.8, 1.0], [-19.2, 16.5, 0.95]
+            ];
+            treeCoords.forEach(([tx, tz, sc]) => {
+                const tg = new THREE.Group();
+                tg.position.set(tx, 0, tz);
+                tg.scale.setScalar(sc);
+                const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 2.2, 10), trunkMat);
+                trunk.position.y = 1.1; trunk.castShadow = true;
+                const crown1 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.45, 1), treeLeafMat1);
+                crown1.position.y = 3.0; crown1.castShadow = true;
+                const crown2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.05, 1), treeLeafMat2);
+                crown2.position.set(0.55, 3.85, -0.2);
+                tg.add(trunk, crown1, crown2);
+                scene.add(tg);
+            });
+
+            // Banc de parc extérieur + 2 lampadaires chaleureux pour bien voir le jardin
+            const benchSeat = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.65), new THREE.MeshStandardMaterial({ color: "#b45309", roughness: 0.7 }));
+            benchSeat.position.set(-7, 0.55, 29.2);
+            const benchBack = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.55, 0.1), new THREE.MeshStandardMaterial({ color: "#b45309", roughness: 0.7 }));
+            benchBack.position.set(-7, 0.88, 29.52);
+            scene.add(benchSeat, benchBack);
+
+            [-12.5, -1.5].forEach(lx => {
+                const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.4, 8), frameMat);
+                pole.position.set(lx, 1.7, 28.4);
+                const bulb = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.24, 12, 12),
+                    new THREE.MeshBasicMaterial({ color: "#fef08a" })
+                );
+                bulb.position.set(lx, 3.48, 28.4);
+                scene.add(pole, bulb);
+            });
+            const gardenLight = new THREE.PointLight("#fde68a", 0.9, 26);
+            gardenLight.position.set(-7, 4.5, 29.5);
+            scene.add(gardenLight);
+
+            // 2 GRANDES TABLES DE DÎNER + 8 CHAISES ASSISABLES
+            const oakMat = new THREE.MeshStandardMaterial({ color: "#d97706", roughness: 0.5 });
+            const diningChairMat = new THREE.MeshStandardMaterial({ color: "#0f766e", roughness: 0.65 });
+            const plateMat = new THREE.MeshStandardMaterial({ color: "#f8fafc", roughness: 0.25 });
+
+            [-11.5, -5.5].forEach((tx, tIdx) => {
+                const tGroup = new THREE.Group();
+                tGroup.position.set(tx, 0, 19.5);
+
+                const top = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.14, 1.8), oakMat);
+                top.position.y = 1.02; top.castShadow = true; top.receiveShadow = true;
+                tGroup.add(top);
+
+                [[-1.55, -0.72], [1.55, -0.72], [-1.55, 0.72], [1.55, 0.72]].forEach(([lx, lz]) => {
+                    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.0, 0.11), frameMat);
+                    leg.position.set(lx, 0.5, lz); leg.castShadow = true;
+                    tGroup.add(leg);
+                });
+
+                // Petits sets de table & assiettes déco
+                [[-0.9, -0.45], [0.9, -0.45], [-0.9, 0.45], [0.9, 0.45]].forEach(([px, pz]) => {
+                    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 0.03, 14), plateMat);
+                    plate.position.set(px, 1.11, pz);
+                    tGroup.add(plate);
+                });
+
+                scene.add(tGroup);
+                addBoxCollider(tx, 19.5, 3.6, 1.8);
+
+                // 4 chaises assisables par table (2 Nord face au Sud, 2 Sud face au Nord)
+                const chairDefs = [
+                    { x: tx - 0.9, z: 17.75, rotY: 0, backOffsetZ: -0.38 },
+                    { x: tx + 0.9, z: 17.75, rotY: 0, backOffsetZ: -0.38 },
+                    { x: tx - 0.9, z: 21.25, rotY: Math.PI, backOffsetZ: 0.38 },
+                    { x: tx + 0.9, z: 21.25, rotY: Math.PI, backOffsetZ: 0.38 }
+                ];
+                chairDefs.forEach((cd, cIdx) => {
+                    const cGroup = new THREE.Group();
+                    cGroup.position.set(cd.x, 0, cd.z);
+                    const cSeat = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.14, 0.82), diningChairMat.clone());
+                    cSeat.position.y = 0.54; cSeat.castShadow = true;
+                    const cBack = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.72, 0.12), diningChairMat);
+                    cBack.position.set(0, 0.92, cd.backOffsetZ); cBack.castShadow = true;
+                    [[-0.32, -0.32], [0.32, -0.32], [-0.32, 0.32], [0.32, 0.32]].forEach(([lx, lz]) => {
+                        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 0.5, 8), frameMat);
+                        leg.position.set(lx, 0.25, lz);
+                        cGroup.add(leg);
+                    });
+                    cGroup.add(cSeat, cBack);
+                    scene.add(cGroup);
+                    registerSeat(`lunch_t${tIdx}_c${cIdx}`, cd.x, 0, cd.z, cd.rotY, "Salle de dîner", false, cSeat);
+                });
+            });
+
+            // COIN CUISINETTE CONTRE LE MUR EST (x = +1.15) : FRIGO + COMPTOIR + ÉVIER + MICRO-ONDES
+            const steelMat = new THREE.MeshStandardMaterial({ color: "#cbd5e1", metalness: 0.65, roughness: 0.25 });
+            const counterTopMat = new THREE.MeshStandardMaterial({ color: "#f1f5f9", roughness: 0.3 });
+
+            // Réfrigérateur inox
+            const fridge = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.35, 1.15), steelMat);
+            fridge.position.set(1.22, 1.175, 16.0);
+            fridge.castShadow = true; fridge.receiveShadow = true;
+            const fridgeHandle1 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.65, 0.05), frameMat);
+            fridgeHandle1.position.set(0.67, 1.65, 15.6);
+            const fridgeHandle2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.65, 0.05), frameMat);
+            fridgeHandle2.position.set(0.67, 0.75, 15.6);
+            scene.add(fridge, fridgeHandle1, fridgeHandle2);
+            addBoxCollider(1.22, 16.0, 1.1, 1.2);
+
+            // Comptoir cuisine + évier
+            const counterBase = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.0, 5.4), frameMat);
+            counterBase.position.set(1.2, 0.5, 20.0);
+            counterBase.castShadow = true; counterBase.receiveShadow = true;
+            const counterTop = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.09, 5.5), counterTopMat);
+            counterTop.position.set(1.18, 1.045, 20.0);
+            counterTop.receiveShadow = true;
+            const sinkBasin = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.04, 0.92), steelMat);
+            sinkBasin.position.set(1.18, 1.1, 21.5);
+            const faucet = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.35, 8), steelMat);
+            faucet.position.set(1.55, 1.26, 21.5);
+            scene.add(counterBase, counterTop, sinkBasin, faucet);
+            addBoxCollider(1.2, 20.0, 1.25, 5.5);
+
+            // MICRO-ONDES INTERACTIF 3D (x = 1.18, y = 1.09, z = 19.3, face Ouest, vraie cavité vitrée)
+            const mwGroup = new THREE.Group();
+            mwGroup.position.set(1.18, 1.09, 19.3);
+
+            // Bloc droit (commandes) + coque creuse autour de la cavité (z = -0.16..+0.48)
+            const mwRightBlock = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.46, 0.32), steelMat);
+            mwRightBlock.position.set(0, 0.23, -0.32); mwRightBlock.castShadow = true;
+            const mwBack = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.46, 0.64), steelMat);
+            mwBack.position.set(0.31, 0.23, 0.16); mwBack.castShadow = true;
+            const mwTop = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.05, 0.64), steelMat);
+            mwTop.position.set(0, 0.435, 0.16); mwTop.castShadow = true;
+            const mwBottom = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.05, 0.64), steelMat);
+            mwBottom.position.set(0, 0.025, 0.16);
+            const mwLeft = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.46, 0.05), steelMat);
+            mwLeft.position.set(0, 0.23, 0.455); mwLeft.castShadow = true;
+            mwGroup.add(mwRightBlock, mwBack, mwTop, mwBottom, mwLeft);
+
+            // Fond lumineux de la cavité (s'allume en orange chaud pendant la cuisson)
+            microwaveState.lightMat = new THREE.MeshStandardMaterial({
+                color: "#334155",
+                emissive: "#f59e0b",
+                emissiveIntensity: 0.0
+            });
+            const mwCavityBack = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.35, 0.56), microwaveState.lightMat);
+            mwCavityBack.position.set(0.25, 0.23, 0.14);
+            const mwCavityCeiling = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.02, 0.56), microwaveState.lightMat);
+            mwCavityCeiling.position.set(-0.02, 0.4, 0.14);
+            mwGroup.add(mwCavityBack, mwCavityCeiling);
+
+            // Plateau tournant + bol de dîner bien visibles dans la cavité
+            const turntable = new THREE.Group();
+            turntable.position.set(-0.04, 0.08, 0.14);
+            const platter = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.02, 16), plateMat);
+            const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.11, 0.1, 14), new THREE.MeshStandardMaterial({ color: "#fb923c" }));
+            dish.position.y = 0.06;
+            const foodDot = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.07, 0.08), new THREE.MeshStandardMaterial({ color: "#22c55e" }));
+            foodDot.position.set(0.06, 0.12, 0);
+            turntable.add(platter, dish, foodDot);
+            mwGroup.add(turntable);
+            microwaveState.turntable = turntable;
+
+            // Vitre avant semi-transparente du micro-ondes
+            const mwWindow = new THREE.Mesh(
+                new THREE.BoxGeometry(0.02, 0.36, 0.58),
+                new THREE.MeshStandardMaterial({ color: "#0f172a", transparent: true, opacity: 0.3, roughness: 0.1 })
+            );
+            mwWindow.position.set(-0.35, 0.23, 0.14);
+            mwGroup.add(mwWindow);
+
+            // Panneau de commandes + voyant LED
+            const mwPanel = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.38, 0.24), new THREE.MeshStandardMaterial({ color: "#0f172a" }));
+            mwPanel.position.set(-0.36, 0.23, -0.32);
+            microwaveState.ledMat = new THREE.MeshBasicMaterial({ color: "#22c55e" });
+            const mwLed = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.07, 0.14), microwaveState.ledMat);
+            mwLed.position.set(-0.37, 0.34, -0.32);
+            mwGroup.add(mwPanel, mwLed);
+
+            // Zone cliquable du micro-ondes
+            const mwHitMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(0.82, 0.58, 1.06),
+                new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+            );
+            mwHitMesh.position.y = 0.26;
+            mwGroup.add(mwHitMesh);
+
+            scene.add(mwGroup);
+            microwaveState.pos.set(1.18, 1.6, 19.3);
+
+            microwaveState.interactable = {
+                id: "microwave",
+                label: "Réchauffer mon dîner au micro-ondes 🍱",
+                pos: new THREE.Vector3(0.55, 1.35, 19.3),
+                radius: 3.6,
+                meshForHighlight: mwHitMesh,
+                action: () => useMicrowave()
+            };
+            interactables.push(microwaveState.interactable);
+        }
+
+        function useMicrowave() {
+            if (microwaveState.isRunning) {
+                showToast("♨️ Le micro-ondes est déjà en marche, patience !");
+                return;
+            }
+            const durationMs = 4000;
+            microwaveState.isRunning = true;
+            microwaveState.endAt = Date.now() + durationMs;
+            if (microwaveState.lightMat) microwaveState.lightMat.emissiveIntensity = 1.6;
+            if (microwaveState.ledMat) microwaveState.ledMat.color.set("#f59e0b");
+            if (microwaveState.interactable) microwaveState.interactable.label = "Cuisson en cours... ♨️";
+
+            playMicrowaveHumSound(durationMs / 1000);
+            showToast("♨️ Micro-ondes lancé (4s)...");
+        }
+
         function buildPlants() {
-            const spots = [[-16.5, -12.5], [15, -12.5], [-16.5, 12.5], [15, 12.5], [18.2, -12.5], [32.2, -12.5]];
+            const spots = [[-16.5, -12.5], [15, -12.5], [-16.5, 12.5], [15, 12.5], [18.2, -12.5], [32.2, -12.5], [-27.8, -4.8], [-27.8, 4.8], [-14.8, 15.2], [-14.8, 23.8]];
             const potMat = new THREE.MeshStandardMaterial({ color: "#94a3b8", roughness: 0.6 });
             const leafMat = new THREE.MeshStandardMaterial({ color: "#10b981", roughness: 0.7 });
             spots.forEach(([px, pz]) => {
@@ -2419,12 +3233,15 @@
         // =========================================================================
         function checkCollision(nx, nz) {
             for (const c of colliders) {
+                if (c.active === false) continue;
                 if (nx > c.minX && nx < c.maxX && nz > c.minZ && nz < c.maxZ) return true;
             }
             return false;
         }
 
         function detectZone(x, z) {
+            if (z > 14) return { name: "Salle de dîner", icon: "🍽️" };
+            if (x < -18) return { name: "Bureau de gestion", icon: "👔" };
             if (x > 16.5) return { name: "Salle Auditorium", icon: "🎬" };
             if (x < 0 && z < -1) return { name: "Espace de travail", icon: "💻" };
             if (x >= 0 && z < -1) return { name: "Salle de réunion", icon: "🤝" };
@@ -2438,6 +3255,26 @@
             const dt = Math.min(0.05, clock.getDelta());
             const elapsed = clock.getElapsedTime();
             const now = Date.now();
+
+            if (managerDoorPivot) {
+                const targetAngle = managerDoorState.isOpen ? -Math.PI * 0.52 : 0;
+                managerDoorPivot.rotation.y += (targetAngle - managerDoorPivot.rotation.y) * Math.min(1, dt * 8);
+            }
+
+            if (microwaveState.isRunning) {
+                if (microwaveState.turntable) microwaveState.turntable.rotation.y += dt * 4.2;
+                if (now >= microwaveState.endAt) {
+                    microwaveState.isRunning = false;
+                    if (microwaveState.lightMat) microwaveState.lightMat.emissiveIntensity = 0.0;
+                    if (microwaveState.ledMat) microwaveState.ledMat.color.set("#22c55e");
+                    if (microwaveState.interactable) microwaveState.interactable.label = "Réchauffer mon dîner au micro-ondes 🍱";
+                    playMicrowaveDingSound();
+                    spawnAvatarParticles(microwaveState.pos, "#f8fafc");
+                    triggerEmote("🍱");
+                    showToast("🔔 DING ! Ton dîner est chaud — bon appétit !");
+                    sendChatMessage(`${localPlayer.name} vient de réchauffer son dîner au micro-ondes ! 🍱`, true);
+                }
+            }
 
             if (aiCoreGroup) {
                 aiCoreGroup.position.y = 2.35 + Math.sin(elapsed * 2.2) * 0.14;
@@ -3380,8 +4217,8 @@
                         if (found) { found.action(); return; }
                     }
 
-                    if (floorMesh) {
-                        const floorHits = raycaster.intersectObject(floorMesh, false);
+                    if (walkableFloors.length > 0) {
+                        const floorHits = raycaster.intersectObjects(walkableFloors, false);
                         if (floorHits.length > 0) {
                             if (localPlayer.sittingSeatId) standUp();
                             const pt = floorHits[0].point;

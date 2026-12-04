@@ -438,7 +438,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getDatabase, ref, set, push, update, remove, onValue, onDisconnect, query, orderByChild, limitToLast } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
 
         const THREE = window.THREE;
 
@@ -578,10 +578,20 @@
         }
 
         // =========================================================================
-        // 2. ÉTAT GLOBAL & FIREBASE
+        // 2. ÉTAT GLOBAL & FIREBASE (REALTIME DATABASE)
         // =========================================================================
-        const appId = typeof __app_id !== "undefined" ? __app_id : "bureau-virtuel-3d-poc";
-        const firebaseConfig = typeof __firebase_config !== "undefined" ? JSON.parse(__firebase_config) : null;
+        const CHATROOM_ROOT = "chatroom";
+        const DEFAULT_FIREBASE_CONFIG = {
+            apiKey: "AIzaSyAuElAppa0s6yhxffFvs0zkp_RQWcJ--Xw",
+            authDomain: "serveur-laby.firebaseapp.com",
+            databaseURL: "https://serveur-laby-default-rtdb.firebaseio.com",
+            projectId: "serveur-laby",
+            storageBucket: "serveur-laby.firebasestorage.app",
+            messagingSenderId: "74302043834",
+            appId: "1:74302043834:web:3445b918d6e68298d97483",
+            measurementId: "G-BV72N08DYJ"
+        };
+        const firebaseConfig = typeof __firebase_config !== "undefined" ? JSON.parse(__firebase_config) : DEFAULT_FIREBASE_CONFIG;
         const initialAuthToken = typeof __initial_auth_token !== "undefined" ? __initial_auth_token : null;
 
         let db = null, auth = null, currentUser = null, isFirebaseReady = false;
@@ -692,17 +702,24 @@
         const previewOrbit = { rotY: 0.35, isDragging: false, lastX: 0 };
 
         // =========================================================================
-        // 3. INITIALISATION FIREBASE
+        // 3. INITIALISATION FIREBASE (REALTIME DATABASE + AUTH ANONYME)
         // =========================================================================
+        function setSyncIndicator(label, dotClass) {
+            const dot = document.getElementById("syncDot");
+            const txt = document.getElementById("syncText");
+            if (dot) dot.className = `w-1.5 h-1.5 rounded-full ${dotClass}`;
+            if (txt) txt.textContent = label;
+        }
+
         async function initFirebase() {
-            if (!firebaseConfig) {
+            if (!firebaseConfig || !firebaseConfig.databaseURL) {
                 setOfflineDemoMode("Mode démo local", "bg-amber-400");
                 return;
             }
             try {
                 const app = initializeApp(firebaseConfig);
                 auth = getAuth(app);
-                db = getFirestore(app);
+                db = getDatabase(app);
 
                 if (initialAuthToken) {
                     const cred = await signInWithCustomToken(auth, initialAuthToken);
@@ -714,7 +731,24 @@
 
                 localPlayer.id = currentUser.uid;
                 isFirebaseReady = true;
-                setupFirestoreListeners();
+                setSyncIndicator("Temps réel", "bg-emerald-400");
+                setupRealtimeListeners();
+
+                // Surveille la connexion RTDB pour enregistrer onDisconnect() automatiquement
+                onValue(ref(db, ".info/connected"), (snap) => {
+                    if (snap.val() === true) {
+                        setSyncIndicator("Temps réel", "bg-emerald-400");
+                        const myPlayerRef = ref(db, `${CHATROOM_ROOT}/players/${localPlayer.id}`);
+                        onDisconnect(myPlayerRef).remove().catch(() => {});
+                        if (localPlayer.joined) syncLocalPlayer(true);
+                    } else {
+                        setSyncIndicator("Reconnexion...", "bg-amber-400");
+                    }
+                });
+
+                if (localPlayer.joined) {
+                    syncLocalPlayer(true);
+                }
             } catch (err) {
                 console.warn("Firebase indisponible, bascule en mode local :", err);
                 setOfflineDemoMode("Mode local", "bg-amber-400");
@@ -722,10 +756,7 @@
         }
 
         function setOfflineDemoMode(label, dotClass) {
-            const dot = document.getElementById("syncDot");
-            const txt = document.getElementById("syncText");
-            if (dot) dot.className = `w-1.5 h-1.5 rounded-full ${dotClass}`;
-            if (txt) txt.textContent = label;
+            setSyncIndicator(label, dotClass);
             if (whiteboardNotes.length === 0) {
                 whiteboardNotes = [
                     { id: "demo1", text: "Automatiser les comptes-rendus de réunion avec Gemini", author: "Sophie", color: "#fef08a", order: 1, createdAt: Date.now() - 10000 },
@@ -735,22 +766,34 @@
             }
         }
 
-        function setupFirestoreListeners() {
+        function pruneStaleRemotePlayers() {
+            const now = Date.now();
+            let removed = false;
+            for (const [id, rp] of remotePlayers.entries()) {
+                if (now - (rp.data.lastSeen || 0) > 45000) {
+                    scene.remove(rp.meshGroup);
+                    remotePlayers.delete(id);
+                    removed = true;
+                }
+            }
+            if (removed) renderColleaguesList();
+        }
+
+        function setupRealtimeListeners() {
             if (!isFirebaseReady || !currentUser) return;
 
             // 1. Joueurs temps réel
             try {
-                const playersCol = collection(db, "artifacts", appId, "public", "data", "players");
-                onSnapshot(playersCol, (snap) => {
+                const playersRef = ref(db, `${CHATROOM_ROOT}/players`);
+                onValue(playersRef, (snap) => {
+                    const all = snap.val() || {};
                     const now = Date.now();
                     const activeIds = new Set();
 
-                    snap.forEach(docSnap => {
-                        const data = docSnap.data();
-                        const id = docSnap.id;
-                        if (now - (data.lastSeen || 0) > 45000) return;
+                    for (const [id, data] of Object.entries(all)) {
+                        if (!data || now - (data.lastSeen || 0) > 45000) continue;
                         activeIds.add(id);
-                        if (id === localPlayer.id) return;
+                        if (id === localPlayer.id) continue;
 
                         let rp = remotePlayers.get(id);
                         const appearanceKey = JSON.stringify([
@@ -798,7 +841,7 @@
                             rp.targetZ = data.z ?? rp.targetZ;
                             rp.targetRotY = data.rotY ?? rp.targetRotY;
                         }
-                    });
+                    }
 
                     for (const [id, rp] of remotePlayers.entries()) {
                         if (!activeIds.has(id)) {
@@ -807,40 +850,42 @@
                         }
                     }
                     renderColleaguesList();
-                }, (err) => console.warn("Erreur players snapshot:", err));
+                }, (err) => console.warn("Erreur players listener:", err));
             } catch (e) { console.warn(e); }
 
-            // 2. Chat temps réel
+            // 2. Chat temps réel (50 derniers messages)
             try {
-                const msgCol = collection(db, "artifacts", appId, "public", "data", "messages");
-                onSnapshot(msgCol, (snap) => {
+                const msgQuery = query(ref(db, `${CHATROOM_ROOT}/messages`), orderByChild("createdAt"), limitToLast(50));
+                onValue(msgQuery, (snap) => {
                     const list = [];
-                    snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+                    snap.forEach(childSnap => {
+                        list.push({ id: childSnap.key, ...childSnap.val() });
+                    });
                     list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
                     chatMessages = list.slice(-50);
                     renderChatMessages();
-                }, (err) => console.warn("Erreur messages snapshot:", err));
+                }, (err) => console.warn("Erreur messages listener:", err));
             } catch (e) { console.warn(e); }
 
             // 3. Post-its Tableau Blanc 3D
             try {
-                const notesCol = collection(db, "artifacts", appId, "public", "data", "notes");
-                onSnapshot(notesCol, (snap) => {
-                    const list = [];
-                    snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+                const notesRef = ref(db, `${CHATROOM_ROOT}/notes`);
+                onValue(notesRef, (snap) => {
+                    const all = snap.val() || {};
+                    const list = Object.entries(all).map(([id, val]) => ({ id, ...val }));
                     list.sort((a, b) => (a.order ?? a.createdAt ?? 0) - (b.order ?? b.createdAt ?? 0));
                     whiteboardNotes = list;
                     redrawWhiteboardTexture();
                     if (activeModal === "whiteboard") renderWhiteboardModal();
-                }, (err) => console.warn("Erreur notes snapshot:", err));
+                }, (err) => console.warn("Erreur notes listener:", err));
             } catch (e) { console.warn(e); }
 
             // 4. Écran géant de l'Auditorium
             try {
-                const presDoc = doc(db, "artifacts", appId, "public", "data", "presentation", "main");
-                onSnapshot(presDoc, (docSnap) => {
-                    if (docSnap.exists()) {
-                        const data = docSnap.data();
+                const presRef = ref(db, `${CHATROOM_ROOT}/presentation/main`);
+                onValue(presRef, (snap) => {
+                    if (snap.exists()) {
+                        const data = snap.val();
                         currentSlide = {
                             title: data.title || DEMO_SLIDES[0].title,
                             subtitle: data.subtitle || "",
@@ -850,7 +895,7 @@
                         redrawGiantScreenTexture();
                         if (activeModal === "screen") syncScreenModalInputs();
                     }
-                }, (err) => console.warn("Erreur presentation snapshot:", err));
+                }, (err) => console.warn("Erreur presentation listener:", err));
             } catch (e) { console.warn(e); }
         }
 
@@ -861,11 +906,11 @@
             if (!force && now - lastSync < 120) return;
             lastSync = now;
             try {
-                const ref = doc(db, "artifacts", appId, "public", "data", "players", localPlayer.id);
-                await setDoc(ref, {
-                    name: localPlayer.name,
-                    role: localPlayer.role,
-                    status: localPlayer.status,
+                const playerRef = ref(db, `${CHATROOM_ROOT}/players/${localPlayer.id}`);
+                await set(playerRef, {
+                    name: String(localPlayer.name || "Invité").slice(0, 20),
+                    role: String(localPlayer.role || "").slice(0, 30),
+                    status: String(localPlayer.status || "Disponible").slice(0, 24),
                     bodyType: localPlayer.bodyType,
                     skinTone: localPlayer.skinTone,
                     hairStyle: localPlayer.hairStyle,
@@ -874,27 +919,32 @@
                     topColor: localPlayer.topColor,
                     pantsColor: localPlayer.pantsColor,
                     accessory: localPlayer.accessory,
-                    hasCoffee: localPlayer.hasCoffee,
+                    hasCoffee: Boolean(localPlayer.hasCoffee),
                     sittingSeatId: localPlayer.sittingSeatId || null,
                     raiseHandUntil: localPlayer.raiseHandUntil || 0,
-                    x: Number(localPlayer.x.toFixed(2)),
-                    y: Number(localPlayer.y.toFixed(2)),
-                    z: Number(localPlayer.z.toFixed(2)),
+                    x: Math.max(-60, Math.min(60, Number(localPlayer.x.toFixed(2)))),
+                    y: Math.max(-5, Math.min(20, Number(localPlayer.y.toFixed(2)))),
+                    z: Math.max(-60, Math.min(60, Number(localPlayer.z.toFixed(2)))),
                     rotY: Number(localPlayer.rotY.toFixed(2)),
                     bubbleText: localPlayer.bubbleUntil > now ? localPlayer.bubbleText : "",
-                    bubbleUntil: localPlayer.bubbleUntil,
+                    bubbleUntil: localPlayer.bubbleUntil || 0,
                     emote: localPlayer.emoteUntil > now ? localPlayer.emote : "",
-                    emoteUntil: localPlayer.emoteUntil,
-                    zone: localPlayer.zone,
+                    emoteUntil: localPlayer.emoteUntil || 0,
+                    zone: localPlayer.zone || "Hall central",
                     lastSeen: now
                 });
-            } catch (e) {}
+            } catch (e) {
+                console.warn("Erreur syncLocalPlayer:", e);
+            }
         }
 
-        setInterval(() => { if (localPlayer.joined) syncLocalPlayer(true); }, 10000);
+        setInterval(() => {
+            if (localPlayer.joined) syncLocalPlayer(true);
+            pruneStaleRemotePlayers();
+        }, 10000);
         window.addEventListener("beforeunload", () => {
             if (isFirebaseReady && currentUser && localPlayer.joined) {
-                deleteDoc(doc(db, "artifacts", appId, "public", "data", "players", localPlayer.id)).catch(() => {});
+                remove(ref(db, `${CHATROOM_ROOT}/players/${localPlayer.id}`)).catch(() => {});
             }
         });
 
@@ -2513,22 +2563,23 @@
         }
 
         async function publishSlide(slideObj) {
+            const validThemes = ["indigo", "emerald", "cyan", "amber"];
             currentSlide = {
-                title: slideObj.title || "Présentation",
-                subtitle: slideObj.subtitle || "",
+                title: String(slideObj.title || "Présentation").slice(0, 120),
+                subtitle: String(slideObj.subtitle || "").slice(0, 160),
                 bullets: Array.isArray(slideObj.bullets) ? slideObj.bullets : [],
-                theme: slideObj.theme || "indigo"
+                theme: validThemes.includes(slideObj.theme) ? slideObj.theme : "indigo"
             };
             redrawGiantScreenTexture();
             syncScreenModalInputs();
 
             if (isFirebaseReady && currentUser) {
                 try {
-                    await setDoc(doc(db, "artifacts", appId, "public", "data", "presentation", "main"), {
+                    await set(ref(db, `${CHATROOM_ROOT}/presentation/main`), {
                         ...currentSlide,
                         updatedAt: Date.now()
                     });
-                } catch (e) { console.warn(e); }
+                } catch (e) { console.warn("Erreur publishSlide:", e); }
             }
             showToast("🎬 Écran géant mis à jour !");
         }
@@ -2546,21 +2597,21 @@
 
         async function addWhiteboardNote(customText = null, customAuthor = null, customColor = null) {
             const input = document.getElementById("noteInput");
-            const text = (customText ?? input.value).trim();
+            const text = (customText ?? input.value).trim().slice(0, 200);
             if (!text) return;
             if (!customText) input.value = "";
 
             const maxOrder = whiteboardNotes.reduce((m, n) => Math.max(m, n.order || 0), 0);
             const note = {
                 text,
-                author: customAuthor || localPlayer.name,
-                color: customColor || selectedNoteHex,
+                author: String(customAuthor || localPlayer.name || "Anonyme").slice(0, 24),
+                color: String(customColor || selectedNoteHex || "#fef08a").slice(0, 16),
                 order: maxOrder + 1,
                 createdAt: Date.now()
             };
 
             if (isFirebaseReady && currentUser) {
-                try { await addDoc(collection(db, "artifacts", appId, "public", "data", "notes"), note); } catch (e) { console.warn(e); }
+                try { await push(ref(db, `${CHATROOM_ROOT}/notes`), note); } catch (e) { console.warn("Erreur addWhiteboardNote:", e); }
             } else {
                 whiteboardNotes.push({ id: "n_" + Date.now() + Math.random(), ...note });
                 redrawWhiteboardTexture();
@@ -2576,9 +2627,9 @@
 
             if (isFirebaseReady && currentUser) {
                 try {
-                    await updateDoc(doc(db, "artifacts", appId, "public", "data", "notes", a.id), { order: orderB });
-                    await updateDoc(doc(db, "artifacts", appId, "public", "data", "notes", b.id), { order: orderA });
-                } catch (e) { console.warn(e); }
+                    await update(ref(db, `${CHATROOM_ROOT}/notes/${a.id}`), { order: orderB });
+                    await update(ref(db, `${CHATROOM_ROOT}/notes/${b.id}`), { order: orderA });
+                } catch (e) { console.warn("Erreur moveWhiteboardNote:", e); }
             } else {
                 a.order = orderB; b.order = orderA;
                 whiteboardNotes.sort((x, y) => (x.order ?? 0) - (y.order ?? 0));
@@ -2588,7 +2639,7 @@
 
         async function deleteWhiteboardNote(id) {
             if (isFirebaseReady && currentUser) {
-                try { await deleteDoc(doc(db, "artifacts", appId, "public", "data", "notes", id)); } catch (e) { console.warn(e); }
+                try { await remove(ref(db, `${CHATROOM_ROOT}/notes/${id}`)); } catch (e) { console.warn("Erreur deleteWhiteboardNote:", e); }
             } else {
                 whiteboardNotes = whiteboardNotes.filter(n => n.id !== id);
                 redrawWhiteboardTexture(); renderWhiteboardModal();
@@ -2777,13 +2828,13 @@
         // 10. CHAT, COLLÈGUES & ÉCOUTEURS D'ÉVÉNEMENTS
         // =========================================================================
         async function sendChatMessage(text, isSystem = false) {
-            const clean = text.trim();
+            const clean = text.trim().slice(0, 200);
             if (!clean) return;
             const msg = {
                 senderId: localPlayer.id,
-                senderName: isSystem ? "Système" : localPlayer.name,
+                senderName: String(isSystem ? "Système" : (localPlayer.name || "Invité")).slice(0, 24),
                 text: clean,
-                isSystem,
+                isSystem: Boolean(isSystem),
                 createdAt: Date.now()
             };
             if (!isSystem) {
@@ -2793,7 +2844,7 @@
                 syncLocalPlayer(true);
             }
             if (isFirebaseReady && currentUser) {
-                try { await addDoc(collection(db, "artifacts", appId, "public", "data", "messages"), msg); } catch (e) {}
+                try { await push(ref(db, `${CHATROOM_ROOT}/messages`), msg); } catch (e) { console.warn("Erreur sendChatMessage:", e); }
             } else {
                 chatMessages.push({ id: "m_" + Date.now(), ...msg });
                 renderChatMessages();

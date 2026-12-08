@@ -835,6 +835,7 @@
         // Three.js scène principale
         let scene, camera, renderer, clock, raycaster, floorMesh, clickMarker;
         const walkableFloors = [];
+        const walkablePlatforms = [];
         let localAvatarGroup = null;
         let whiteboardCanvas, whiteboardCtx, whiteboardTexture;
         let giantScreenCanvas, giantScreenCtx, giantScreenTexture;
@@ -1849,6 +1850,27 @@
             colliders.push({ minX: cx - w / 2 - 0.42, maxX: cx + w / 2 + 0.42, minZ: cz - d / 2 - 0.42, maxZ: cz + d / 2 + 0.42 });
         }
 
+        function addWalkablePlatform(cx, cz, w, d, topY, mesh = null) {
+            walkablePlatforms.push({
+                minX: cx - w / 2,
+                maxX: cx + w / 2,
+                minZ: cz - d / 2,
+                maxZ: cz + d / 2,
+                topY
+            });
+            if (mesh) walkableFloors.push(mesh);
+        }
+
+        function getGroundHeight(x, z) {
+            let h = 0;
+            for (const p of walkablePlatforms) {
+                if (x >= p.minX && x <= p.maxX && z >= p.minZ && z <= p.maxZ) {
+                    if (p.topY > h) h = p.topY;
+                }
+            }
+            return h;
+        }
+
         function registerSeat(id, x, y, z, rotY, zone, isAuditorium, mesh) {
             const seat = { id, x, y, z, rotY, zone, isAuditorium, mesh };
             SEATS.push(seat);
@@ -2274,6 +2296,7 @@
             stage.position.set(centerX, 0.225, -10.8);
             stage.receiveShadow = true; stage.castShadow = true;
             scene.add(stage);
+            addWalkablePlatform(centerX, -10.8, 12.5, 4.6, 0.45, stage);
 
             const stageTrim = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.08, 0.08), ledMat);
             stageTrim.position.set(centerX, 0.44, -8.5);
@@ -2352,6 +2375,7 @@
                     riser.position.set(centerX, row.riserY / 2, row.z);
                     riser.receiveShadow = true;
                     scene.add(riser);
+                    addWalkablePlatform(centerX, row.z, 13.2, 3.2, row.riserY, riser);
                 }
 
                 seatXs.forEach((sx, cIdx) => {
@@ -3187,7 +3211,7 @@
             }
 
             localPlayer.sittingSeatId = seat.id;
-            jumpState.y = 0;
+            jumpState.y = seat.y;
             jumpState.vy = 0;
             jumpState.isGrounded = true;
             localPlayer.x = seat.x;
@@ -3211,10 +3235,6 @@
             if (!localPlayer.sittingSeatId) return;
             const seat = SEATS.find(s => s.id === localPlayer.sittingSeatId);
             localPlayer.sittingSeatId = null;
-            jumpState.y = 0;
-            jumpState.vy = 0;
-            jumpState.isGrounded = true;
-            localPlayer.y = 0;
             // Léger dégagement devant le siège pour ne pas rester coincé
             if (seat) {
                 const fwdX = Math.sin(seat.rotY) * 0.75;
@@ -3224,6 +3244,11 @@
                     localPlayer.z = seat.z + fwdZ;
                 }
             }
+            const gY = getGroundHeight(localPlayer.x, localPlayer.z);
+            jumpState.y = gY;
+            jumpState.vy = 0;
+            jumpState.isGrounded = true;
+            localPlayer.y = gY;
             document.getElementById("audienceActions").classList.add("hidden");
             syncLocalPlayer(true);
         }
@@ -3367,12 +3392,13 @@
                         syncLocalPlayer(false);
                     }
 
-                    // Physique du saut (gravité + atterrissage + sync Firebase)
+                    // Physique du saut + élévation sur paliers/scène (gravité + atterrissage + sync Firebase)
+                    const groundY = getGroundHeight(localPlayer.x, localPlayer.z);
                     if (!jumpState.isGrounded) {
                         jumpState.vy -= GRAVITY * dt;
                         jumpState.y += jumpState.vy * dt;
-                        if (jumpState.y <= 0) {
-                            jumpState.y = 0;
+                        if (jumpState.y <= groundY) {
+                            jumpState.y = groundY;
                             jumpState.vy = 0;
                             jumpState.isGrounded = true;
                             jumpState.landBounce = 1.0;
@@ -3381,7 +3407,14 @@
                         localPlayer.y = jumpState.y;
                         syncLocalPlayer(false);
                     } else {
-                        localPlayer.y = 0;
+                        const stepDiff = groundY - localPlayer.y;
+                        if (Math.abs(stepDiff) < 0.005) {
+                            localPlayer.y = groundY;
+                        } else {
+                            localPlayer.y += stepDiff * Math.min(1, dt * 18);
+                            syncLocalPlayer(false);
+                        }
+                        jumpState.y = localPlayer.y;
                     }
                 }
 
@@ -3395,7 +3428,9 @@
                 localAvatarGroup.position.set(localPlayer.x, localPlayer.y, localPlayer.z);
                 const bg = localAvatarGroup.getObjectByName("bodyGroup");
                 if (bg) bg.rotation.y = localPlayer.rotY;
-                animateAvatarPose(localAvatarGroup, isMoving, Boolean(localPlayer.sittingSeatId), elapsed, localPlayer.raiseHandUntil, localPlayer.sittingSeatId ? 0 : jumpState.y);
+                const localGroundY = getGroundHeight(localPlayer.x, localPlayer.z);
+                const localAirHeight = (localPlayer.sittingSeatId || jumpState.isGrounded) ? 0 : Math.max(0, jumpState.y - localGroundY);
+                animateAvatarPose(localAvatarGroup, isMoving, Boolean(localPlayer.sittingSeatId), elapsed, localPlayer.raiseHandUntil, localAirHeight);
 
                 // Masquage des bulles et émotes expirées
                 ["bubbleSprite", "emoteSprite"].forEach(n => {
@@ -3458,7 +3493,9 @@
                 rp.meshGroup.position.z += dz * Math.min(1, dt * 10);
                 const bg = rp.meshGroup.getObjectByName("bodyGroup");
                 if (bg) bg.rotation.y = rp.targetRotY;
-                animateAvatarPose(rp.meshGroup, moving, isSittingRemote, elapsed, rp.data.raiseHandUntil || 0, isSittingRemote ? 0 : rp.meshGroup.position.y);
+                const remoteGroundY = getGroundHeight(rp.meshGroup.position.x, rp.meshGroup.position.z);
+                const remoteAirHeight = isSittingRemote ? 0 : Math.max(0, rp.meshGroup.position.y - remoteGroundY);
+                animateAvatarPose(rp.meshGroup, moving, isSittingRemote, elapsed, rp.data.raiseHandUntil || 0, remoteAirHeight);
                 ["bubbleSprite", "emoteSprite"].forEach(n => {
                     const s = rp.meshGroup.getObjectByName(n);
                     if (s && s.visible && now > (s.userData.until || 0)) s.visible = false;
@@ -4157,6 +4194,7 @@
                     if (localPlayer.sittingSeatId) {
                         standUp();
                     } else if (jumpState.isGrounded) {
+                        jumpState.y = localPlayer.y;
                         jumpState.vy = JUMP_FORCE;
                         jumpState.isGrounded = false;
                         playJumpSound();
@@ -4223,7 +4261,7 @@
                             if (localPlayer.sittingSeatId) standUp();
                             const pt = floorHits[0].point;
                             localPlayer.targetMove = new THREE.Vector3(pt.x, 0, pt.z);
-                            clickMarker.position.set(pt.x, 0.04, pt.z);
+                            clickMarker.position.set(pt.x, getGroundHeight(pt.x, pt.z) + 0.04, pt.z);
                             clickMarker.visible = true;
                         }
                     }

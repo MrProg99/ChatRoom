@@ -2549,6 +2549,37 @@
             carpet.receiveShadow = true;
             scene.add(carpet);
 
+            // Linteau et enseigne "🎬 SALLE DE CONFÉRENCE" au-dessus de l'entrée (x = 16.5, z = -3.5 à +3.5)
+            const audHeader = new THREE.Mesh(
+                new THREE.BoxGeometry(0.42, 1.3, 7.1),
+                new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.65 })
+            );
+            audHeader.position.set(16.5, 4.55, 0);
+            scene.add(audHeader);
+
+            const confSignCanvas = document.createElement("canvas");
+            confSignCanvas.width = 640; confSignCanvas.height = 112;
+            const cctx = confSignCanvas.getContext("2d");
+            cctx.fillStyle = "#0f172a";
+            drawRoundRect(cctx, 4, 4, 632, 104, 18);
+            cctx.fill();
+            cctx.strokeStyle = "#38bdf8";
+            cctx.lineWidth = 4;
+            drawRoundRect(cctx, 4, 4, 632, 104, 18);
+            cctx.stroke();
+            cctx.fillStyle = "#f8fafc";
+            cctx.font = "bold 36px Inter, sans-serif";
+            cctx.textAlign = "center";
+            cctx.fillText("🎬 SALLE DE CONFÉRENCE", 320, 69);
+            const confSignTex = new THREE.CanvasTexture(confSignCanvas);
+            const confSignMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(3.8, 0.66),
+                new THREE.MeshBasicMaterial({ map: confSignTex })
+            );
+            confSignMesh.rotation.y = -Math.PI / 2;
+            confSignMesh.position.set(16.26, 4.45, 0);
+            scene.add(confSignMesh);
+
             // Bandes lumineuses subtiles au sol et sur le mur Est
             const ledMat = new THREE.MeshBasicMaterial({ color: "#38bdf8" });
             const stripL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 16), ledMat);
@@ -3558,7 +3589,7 @@
         function detectZone(x, z) {
             if (z > 14) return { name: "Salle de dîner", icon: "🍽️" };
             if (x < -18) return { name: "Bureau de gestion", icon: "👔" };
-            if (x > 16.5) return { name: "Salle Auditorium", icon: "🎬" };
+            if (x > 16.5) return { name: "Salle de conférence", icon: "🎬" };
             if (x < 0 && z < -1) return { name: "Espace de travail", icon: "💻" };
             if (x >= 0 && z < -1) return { name: "Salle de réunion", icon: "🤝" };
             if (x < -2 && z >= 2) return { name: "Coin Café", icon: "☕" };

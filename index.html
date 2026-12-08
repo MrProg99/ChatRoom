@@ -832,10 +832,32 @@
             });
         }
 
+        function playMonitorPowerSound(powerOn) {
+            if (!soundEnabled) return;
+            const ctx = getAudioContext();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const freqs = powerOn ? [520, 780] : [520, 320];
+            freqs.forEach((f, i) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = "sine";
+                osc.frequency.setValueAtTime(f, now + i * 0.07);
+                gain.gain.setValueAtTime(0.001, now + i * 0.07);
+                gain.gain.linearRampToValueAtTime(0.07, now + i * 0.07 + 0.015);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.12);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(now + i * 0.07);
+                osc.stop(now + i * 0.07 + 0.13);
+            });
+        }
+
         // Three.js scène principale
         let scene, camera, renderer, clock, raycaster, floorMesh, clickMarker;
         const walkableFloors = [];
         const walkablePlatforms = [];
+        const deskMonitors = new Map();
         let localAvatarGroup = null;
         let whiteboardCanvas, whiteboardCtx, whiteboardTexture;
         let giantScreenCanvas, giantScreenCtx, giantScreenTexture;
@@ -1495,7 +1517,8 @@
             const raisingHand = Date.now() < (raiseHandUntil || 0);
 
             if (isSitting) {
-                bg.position.y = -0.32;
+                // Place le bas des cuisses (0.45 * scaleY) juste sur le dessus de l'assise (~0.60)
+                bg.position.y = 0.60 - 0.45 * bg.scale.y;
                 if (lLeg) lLeg.rotation.x = -Math.PI / 2;
                 if (rLeg) rLeg.rotation.x = -Math.PI / 2;
                 if (lArm) lArm.rotation.x = -0.45;
@@ -1995,14 +2018,268 @@
             addBoxCollider(16.5, 8.75, 0.5, 10.5);
         }
 
+        function registerDeskMonitor(seatId, mode, parentGroup, width, height, pos, rotY = 0) {
+            const canvas = document.createElement("canvas");
+            canvas.width = 512;
+            canvas.height = 288;
+            const ctx = canvas.getContext("2d");
+            const texture = new THREE.CanvasTexture(canvas);
+
+            const mat = new THREE.MeshBasicMaterial({ map: texture });
+            const plane = new THREE.Mesh(new THREE.PlaneGeometry(width, height), mat);
+            plane.position.set(pos.x, pos.y, pos.z);
+            plane.rotation.y = rotY;
+            parentGroup.add(plane);
+
+            const glowLight = new THREE.PointLight("#38bdf8", 0, 3.8);
+            const normalX = Math.sin(rotY), normalZ = Math.cos(rotY);
+            glowLight.position.set(pos.x + normalX * 0.35, pos.y, pos.z + normalZ * 0.35);
+            parentGroup.add(glowLight);
+
+            const mon = {
+                seatId,
+                mode,
+                canvas,
+                ctx,
+                texture,
+                glowLight,
+                isOn: false,
+                occupantName: "",
+                lastDrawTime: -1,
+                tick: 0
+            };
+            drawDeskMonitorScreen(mon);
+            deskMonitors.set(seatId, mon);
+        }
+
+        function drawDeskMonitorScreen(mon) {
+            const { ctx, canvas, isOn, mode, occupantName, tick } = mon;
+            const W = canvas.width, H = canvas.height;
+
+            if (!isOn) {
+                // Écran en veille (éteint)
+                const offGrad = ctx.createLinearGradient(0, 0, W, H);
+                offGrad.addColorStop(0, "#0b1120");
+                offGrad.addColorStop(1, "#020617");
+                ctx.fillStyle = offGrad;
+                ctx.fillRect(0, 0, W, H);
+
+                // Reflet diagonal subtil
+                ctx.fillStyle = "rgba(148, 163, 184, 0.04)";
+                ctx.beginPath();
+                ctx.moveTo(0, 0); ctx.lineTo(W * 0.55, 0); ctx.lineTo(W * 0.25, H); ctx.lineTo(0, H);
+                ctx.closePath();
+                ctx.fill();
+
+                // Petite LED veille ambre en bas à droite
+                ctx.fillStyle = "#f59e0b";
+                ctx.beginPath();
+                ctx.arc(W - 18, H - 14, 4, 0, Math.PI * 2);
+                ctx.fill();
+
+                mon.texture.needsUpdate = true;
+                return;
+            }
+
+            // Écran ALLUMÉ : bureau + application selon le poste
+            ctx.fillStyle = "#0f172a";
+            ctx.fillRect(0, 0, W, H);
+
+            // Barre supérieure OS
+            ctx.fillStyle = "#1e293b";
+            ctx.fillRect(0, 0, W, 32);
+            ["#ef4444", "#f59e0b", "#22c55e"].forEach((col, i) => {
+                ctx.fillStyle = col;
+                ctx.beginPath();
+                ctx.arc(18 + i * 16, 16, 5, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            const titles = {
+                code: "VS Code — app.js",
+                analytics: "Tableau de bord Analytics",
+                terminal: "Gemini CLI — Assistant IA",
+                kanban: "Sprint Board — Équipe",
+                executive: "Direction — KPIs & Équipe en direct"
+            };
+            ctx.fillStyle = "#cbd5e1";
+            ctx.font = "bold 13px Inter, sans-serif";
+            ctx.textAlign = "left";
+            ctx.fillText(titles[mode] || "Poste de travail", 72, 20);
+
+            ctx.fillStyle = "#38bdf8";
+            ctx.font = "bold 12px Inter, sans-serif";
+            ctx.textAlign = "right";
+            ctx.fillText(`👤 ${String(occupantName || "Collègue").slice(0, 16)}`, W - 14, 20);
+            ctx.textAlign = "left";
+
+            if (mode === "code") {
+                const lines = [
+                    { c: "#818cf8", t: "async function syncOffice3D(players) {" },
+                    { c: "#38bdf8", t: "  const active = players.filter(p => p.online);" },
+                    { c: "#34d399", t: "  // Mise à jour temps réel Firebase" },
+                    { c: "#f8fafc", t: "  renderAvatars(active, { smooth: true });" },
+                    { c: "#f472b6", t: "  if (active.length > 1) notifyTeam();" },
+                    { c: "#fbbf24", t: "  return { status: 'OK', fps: 60 };" },
+                    { c: "#818cf8", t: "}" }
+                ];
+                lines.forEach((ln, i) => {
+                    ctx.fillStyle = "#475569";
+                    ctx.font = "13px monospace";
+                    ctx.fillText(String(i + 1).padStart(2, " "), 14, 62 + i * 26);
+                    ctx.fillStyle = ln.c;
+                    ctx.fillText(ln.t, 42, 62 + i * 26);
+                });
+                if (tick % 2 === 0) {
+                    const activeRow = tick % lines.length;
+                    ctx.fillStyle = "#38bdf8";
+                    ctx.fillRect(42 + lines[activeRow].t.length * 7.8, 49 + activeRow * 26, 8, 16);
+                }
+            } else if (mode === "analytics") {
+                ctx.fillStyle = "#94a3b8";
+                ctx.font = "bold 13px Inter, sans-serif";
+                ctx.fillText("PRODUCTIVITÉ IA — SEMAINE EN COURS", 20, 58);
+                const barColors = ["#6366f1", "#38bdf8", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6"];
+                for (let i = 0; i < 6; i++) {
+                    const h = 48 + ((Math.sin(tick * 0.7 + i * 1.1) + 1) * 0.5) * 115;
+                    ctx.fillStyle = barColors[i];
+                    drawRoundRect(ctx, 28 + i * 74, H - 36 - h, 46, h, 8);
+                    ctx.fill();
+                }
+                ctx.fillStyle = "#34d399";
+                ctx.font = "bold 18px Inter, sans-serif";
+                ctx.textAlign = "right";
+                ctx.fillText("+42% vélocité", W - 20, 62);
+                ctx.textAlign = "left";
+            } else if (mode === "terminal") {
+                const logs = [
+                    "$ gemini analyze --workspace bureau-3d",
+                    "✔ Connexion Firebase RTDB établie",
+                    "✔ 6 zones 3D actives (Auditorium, Gestion, Dîner...)",
+                    "✨ Suggestion IA : automatiser les comptes-rendus",
+                    "$ status --live"
+                ];
+                ctx.font = "13px monospace";
+                logs.forEach((l, i) => {
+                    ctx.fillStyle = l.startsWith("✔") ? "#34d399" : l.startsWith("✨") ? "#c084fc" : "#e2e8f0";
+                    ctx.fillText(l, 18, 66 + i * 32);
+                });
+                ctx.fillStyle = "#38bdf8";
+                ctx.fillText(`> En attente de prompt${tick % 2 === 0 ? "_" : ""}`, 18, 232);
+            } else if (mode === "kanban") {
+                const cols = [
+                    { name: "À FAIRE", color: "#38bdf8", cards: ["Démo IA", "Tests équipe"] },
+                    { name: "EN COURS", color: "#f59e0b", cards: ["Bureau 3D", "Partage écran"] },
+                    { name: "TERMINÉ", color: "#22c55e", cards: ["Firebase RTDB", "Micro-ondes"] }
+                ];
+                cols.forEach((col, cIdx) => {
+                    const cx = 18 + cIdx * 162;
+                    ctx.fillStyle = "#1e293b";
+                    drawRoundRect(ctx, cx, 46, 150, 212, 10);
+                    ctx.fill();
+                    ctx.fillStyle = col.color;
+                    ctx.font = "bold 12px Inter, sans-serif";
+                    ctx.fillText(col.name, cx + 12, 68);
+                    col.cards.forEach((card, k) => {
+                        ctx.fillStyle = "#0f172a";
+                        drawRoundRect(ctx, cx + 10, 82 + k * 66, 130, 52, 8);
+                        ctx.fill();
+                        ctx.fillStyle = "#f1f5f9";
+                        ctx.font = "bold 12px Inter, sans-serif";
+                        ctx.fillText(card, cx + 18, 112 + k * 66);
+                    });
+                });
+            } else {
+                // Mode executive (Bureau de gestion)
+                const onlineTotal = 1 + remotePlayers.size;
+                const timeStr = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+                const kpis = [
+                    { label: "COLLÈGUES EN LIGNE", val: String(onlineTotal), col: "#34d399" },
+                    { label: "NOTES TABLEAU", val: String(whiteboardNotes.length), col: "#fbbf24" },
+                    { label: "HEURE LOCALE", val: timeStr, col: "#38bdf8" }
+                ];
+                kpis.forEach((k, i) => {
+                    const kx = 18 + i * 162;
+                    ctx.fillStyle = "#1e293b";
+                    drawRoundRect(ctx, kx, 48, 152, 74, 10);
+                    ctx.fill();
+                    ctx.fillStyle = "#94a3b8";
+                    ctx.font = "bold 10px Inter, sans-serif";
+                    ctx.fillText(k.label, kx + 12, 70);
+                    ctx.fillStyle = k.col;
+                    ctx.font = "bold 22px Inter, sans-serif";
+                    ctx.fillText(k.val, kx + 12, 104);
+                });
+
+                // Courbe de tendance en bas
+                ctx.fillStyle = "#1e293b";
+                drawRoundRect(ctx, 18, 136, W - 36, 126, 10);
+                ctx.fill();
+                ctx.strokeStyle = "#34d399";
+                ctx.lineWidth = 3.5;
+                ctx.beginPath();
+                for (let i = 0; i <= 10; i++) {
+                    const px = 34 + i * ((W - 68) / 10);
+                    const py = 232 - i * 6.5 - Math.sin(tick * 0.6 + i) * 8;
+                    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                }
+                ctx.stroke();
+                ctx.fillStyle = "#cbd5e1";
+                ctx.font = "bold 12px Inter, sans-serif";
+                ctx.fillText("ADOPTION IA — PROGRESSION EN DIRECT", 32, 158);
+            }
+
+            // Barre des tâches inférieure + voyant actif vert
+            ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+            ctx.fillRect(0, H - 22, W, 22);
+            ctx.fillStyle = "#22c55e";
+            ctx.beginPath();
+            ctx.arc(W - 18, H - 11, 4, 0, Math.PI * 2);
+            ctx.fill();
+
+            mon.texture.needsUpdate = true;
+        }
+
+        function updateDeskMonitors(elapsed) {
+            if (deskMonitors.size === 0) return;
+            // Associe chaque seatId occupé au nom du joueur assis (local ou distant)
+            const seatedBySeatId = new Map();
+            if (localPlayer.joined && localPlayer.sittingSeatId) {
+                seatedBySeatId.set(localPlayer.sittingSeatId, localPlayer.name || "Vous");
+            }
+            for (const rp of remotePlayers.values()) {
+                if (rp.data && rp.data.sittingSeatId) {
+                    seatedBySeatId.set(rp.data.sittingSeatId, rp.data.name || "Collègue");
+                }
+            }
+
+            for (const mon of deskMonitors.values()) {
+                const occName = seatedBySeatId.get(mon.seatId) || "";
+                const shouldBeOn = Boolean(occName);
+                const stateChanged = mon.isOn !== shouldBeOn || mon.occupantName !== occName;
+
+                if (stateChanged) {
+                    mon.isOn = shouldBeOn;
+                    mon.occupantName = occName;
+                    mon.glowLight.intensity = shouldBeOn ? 0.65 : 0;
+                    mon.lastDrawTime = elapsed;
+                    drawDeskMonitorScreen(mon);
+                } else if (mon.isOn && elapsed - mon.lastDrawTime >= 0.6) {
+                    mon.tick++;
+                    mon.lastDrawTime = elapsed;
+                    drawDeskMonitorScreen(mon);
+                }
+            }
+        }
+
         function buildWorkZone() {
             const deskPositions = [
-                { x: -13, z: -10 }, { x: -6, z: -10 },
-                { x: -13, z: -4.5 }, { x: -6, z: -4.5 }
+                { x: -13, z: -10, mode: "code" }, { x: -6, z: -10, mode: "analytics" },
+                { x: -13, z: -4.5, mode: "terminal" }, { x: -6, z: -4.5, mode: "kanban" }
             ];
             const woodMat = new THREE.MeshStandardMaterial({ color: "#f8fafc", roughness: 0.4 });
             const legMat = new THREE.MeshStandardMaterial({ color: "#334155", metalness: 0.4 });
-            const screenMat = new THREE.MeshStandardMaterial({ color: "#0f172a", emissive: "#38bdf8", emissiveIntensity: 0.45 });
+            const monitorBodyMat = new THREE.MeshStandardMaterial({ color: "#0f172a", roughness: 0.35, metalness: 0.3 });
             const chairMat = new THREE.MeshStandardMaterial({ color: "#475569", roughness: 0.6 });
 
             deskPositions.forEach((pos, idx) => {
@@ -2019,9 +2296,14 @@
                     group.add(leg);
                 });
 
-                const monitor = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 0.08), screenMat);
+                const monStand = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.16), legMat);
+                monStand.position.set(0, 1.18, -0.35);
+                const monitor = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.66, 0.08), monitorBodyMat);
                 monitor.position.set(0, 1.52, -0.35); monitor.castShadow = true;
-                group.add(monitor);
+                group.add(monStand, monitor);
+
+                // Écran dynamique qui s'allume quand un avatar s'assied à ce bureau
+                registerDeskMonitor(`desk_${idx}`, pos.mode, group, 1.04, 0.58, { x: 0, y: 1.52, z: -0.304 }, 0);
 
                 // Chaise de bureau assisable (face au bureau, rotY = Math.PI)
                 const seatMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.14, 16), chairMat.clone());
@@ -2750,10 +3032,11 @@
             monStand.position.set(0.25, 1.24, 0);
             const monScreen = new THREE.Mesh(
                 new THREE.BoxGeometry(0.08, 0.68, 1.45),
-                new THREE.MeshStandardMaterial({ color: "#0f172a", emissive: "#38bdf8", emissiveIntensity: 0.45 })
+                new THREE.MeshStandardMaterial({ color: "#0f172a", roughness: 0.35, metalness: 0.3 })
             );
             monScreen.position.set(0.2, 1.62, 0); monScreen.castShadow = true;
             deskGroup.add(monStand, monScreen);
+            registerDeskMonitor("manager_exec", "executive", deskGroup, 1.36, 0.6, { x: 0.155, y: 1.62, z: 0 }, -Math.PI / 2);
 
             const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.06, 14), handleMat);
             lampBase.position.set(0.15, 1.15, -1.65);
@@ -3226,7 +3509,12 @@
                 showToast("Assis dans l'Auditorium ! Appuyez sur Espace ou bougez pour vous lever.");
             } else {
                 document.getElementById("audienceActions").classList.add("hidden");
-                showToast(`Assis (${seat.zone}). Appuyez sur Espace ou bougez pour vous lever.`);
+                if (deskMonitors.has(seat.id)) {
+                    playMonitorPowerSound(true);
+                    showToast(`💻 Écran allumé (${seat.zone}). Appuyez sur Espace ou bougez pour vous lever.`);
+                } else {
+                    showToast(`Assis (${seat.zone}). Appuyez sur Espace ou bougez pour vous lever.`);
+                }
             }
             syncLocalPlayer(true);
         }
@@ -3249,6 +3537,9 @@
             jumpState.vy = 0;
             jumpState.isGrounded = true;
             localPlayer.y = gY;
+            if (seat && deskMonitors.has(seat.id)) {
+                playMonitorPowerSound(false);
+            }
             document.getElementById("audienceActions").classList.add("hidden");
             syncLocalPlayer(true);
         }
@@ -3307,6 +3598,8 @@
                 aiRing1.rotation.x += dt * 1.1;
                 aiRing2.rotation.y -= dt * 1.3;
             }
+
+            updateDeskMonitors(elapsed);
 
             // Particules 3D
             for (let i = activeParticles.length - 1; i >= 0; i--) {
